@@ -3,104 +3,454 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Meus Gastos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&display=swap">
   <style>
     :root {
-      --fundo: #f6f5f2;
-      --cartao: #ffffff;
-      --texto: #1d1d1f;
-      --suave: #6b6b70;
-      --linha: #e4e2dd;
-      --destaque: #b3001b;
-      --positivo: #1f7a4d;
+      --papel: #edf0ee;
+      --folha: #ffffff;
+      --tinta: #17211d;
+      --grafite: #56635e;
+      --linha: #d8dedb;
+      --cobalto: #2448c4;
+      --cobalto-lavado: rgba(36, 72, 196, 0.1);
+      --serie-cinza: #a3ada9;
+      --bom: #1e7a52;
+      --ruim: #b42318;
+      --sombra-janela: 0 24px 64px rgba(23, 33, 29, 0.28);
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --fundo: #141416;
-        --cartao: #1e1e21;
-        --texto: #ececee;
-        --suave: #9a9aa2;
-        --linha: #2e2e33;
-        --destaque: #ff5c6c;
-        --positivo: #4fc58a;
+        --papel: #101614;
+        --folha: #18201d;
+        --tinta: #e6ece9;
+        --grafite: #9aa7a2;
+        --linha: #2a3431;
+        --cobalto: #86a0ff;
+        --cobalto-lavado: rgba(134, 160, 255, 0.12);
+        --serie-cinza: #5e6b66;
+        --bom: #4fc08d;
+        --ruim: #ff8a7a;
+        --sombra-janela: 0 24px 64px rgba(0, 0, 0, 0.6);
       }
     }
+
     * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
-      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: var(--fundo);
-      color: var(--texto);
+      font-family: "Schibsted Grotesk", system-ui, sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+      background: var(--papel);
+      color: var(--tinta);
     }
-    main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
-    h1 { font-size: 22px; margin: 0 0 16px; }
-    .caixa {
-      background: var(--cartao);
-      border: 1px solid var(--linha);
-      border-radius: 12px;
-      padding: 16px;
-      margin-bottom: 16px;
+    button, input { font: inherit; color: inherit; }
+    :focus-visible {
+      outline: 2px solid var(--cobalto);
+      outline-offset: 2px;
+      border-radius: 4px;
     }
     .oculto { display: none !important; }
-    form { display: grid; gap: 8px; max-width: 360px; }
-    input, select, button {
-      font: inherit;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--linha);
-      background: var(--cartao);
-      color: var(--texto);
-    }
-    button { cursor: pointer; }
-    button.primario {
-      background: var(--destaque);
-      border-color: var(--destaque);
-      color: #fff;
-    }
-    .barra {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 16px;
-    }
-    .numeros {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 12px;
-    }
-    .numero span { display: block; color: var(--suave); font-size: 13px; }
-    .numero strong { font-size: 24px; font-variant-numeric: tabular-nums; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td {
-      text-align: left;
-      padding: 8px 6px;
-      border-bottom: 1px solid var(--linha);
-      vertical-align: top;
-    }
-    th { color: var(--suave); font-weight: 600; font-size: 13px; }
-    td.valor, th.valor {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
+    .so-leitor {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
       white-space: nowrap;
     }
-    .estorno { color: var(--positivo); }
-    .detalhe { color: var(--suave); font-size: 12px; }
-    .erro { color: var(--destaque); }
-    .apagar { padding: 2px 8px; font-size: 12px; }
-    details > summary { cursor: pointer; font-weight: 600; }
-    #faturaStatus { margin: 8px 0; color: var(--suave); }
-    #faturaProgresso { width: 100%; }
-    #faturaResumo { white-space: pre-line; margin: 12px 0; }
-    #faturaResumo.ok { color: var(--positivo); }
-    #faturaResumo.aviso { color: var(--destaque); }
-    tr.apagado td { opacity: 0.45; }
-    pre {
+
+    /* Botões */
+    .botao {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--linha);
+      background: transparent;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .botao:hover { background: var(--folha); }
+    .botao-principal {
+      background: var(--cobalto);
+      border-color: var(--cobalto);
+      color: #fff;
+    }
+    .botao-principal:hover { background: var(--cobalto); filter: brightness(1.08); }
+    .botao-principal:disabled { opacity: 0.45; cursor: default; filter: none; }
+    @media (prefers-color-scheme: dark) {
+      .botao-principal { color: #0d1430; }
+    }
+    .botao-texto {
+      border: 0;
+      background: none;
+      padding: 6px 8px;
+      color: var(--grafite);
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .botao-texto:hover { color: var(--tinta); }
+
+    /* Login */
+    .entrada {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .entrada-caixa { width: min(360px, 100%); }
+    .entrada h1 {
+      font-size: 44px;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      margin: 0 0 12px;
+    }
+    .entrada p { color: var(--grafite); margin: 0 0 28px; }
+    .campo { display: grid; gap: 6px; margin-bottom: 16px; }
+    .campo label { font-size: 14px; font-weight: 600; }
+    .campo input {
+      padding: 11px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--linha);
+      background: var(--folha);
+    }
+    .entrada .botao-principal { width: 100%; justify-content: center; padding: 12px; }
+    .erro { color: var(--ruim); font-size: 14px; margin-top: 12px; min-height: 1.5em; }
+
+    /* Topo */
+    .topo {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 20px;
+    }
+    .marca { font-weight: 800; font-size: 18px; letter-spacing: -0.01em; margin-right: auto; }
+    .meses { display: flex; align-items: center; gap: 4px; }
+    .meses button {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 0;
+      background: none;
+      font-size: 20px;
+      cursor: pointer;
+    }
+    .meses button:hover:not(:disabled) { background: var(--folha); }
+    .meses button:disabled { opacity: 0.3; cursor: default; }
+    #nomeMes {
+      min-width: 168px;
+      text-align: center;
+      font-weight: 600;
+    }
+    @media (max-width: 640px) {
+      .meses { order: 3; width: 100%; justify-content: space-between; }
+    }
+
+    main.painel { transition: opacity 0.2s; }
+    main.painel.carregando { opacity: 0.5; }
+
+    /* Herói */
+    .heroi {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 16px 24px 8px;
+    }
+    #rotuloTotal { margin: 0; font-size: 18px; color: var(--grafite); }
+    .total {
+      margin: 4px 0 12px;
+      font-size: clamp(64px, 13vw, 128px);
+      font-weight: 750;
+      line-height: 0.95;
+      letter-spacing: -0.045em;
+    }
+    .total .moeda-simbolo {
+      font-size: 0.34em;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      vertical-align: 1.55em;
+      margin-right: 0.12em;
+      color: var(--grafite);
+    }
+    .total .centavos {
+      font-size: 0.42em;
+      letter-spacing: -0.02em;
+      vertical-align: 1.12em;
+      margin-left: 0.04em;
+    }
+    .comparacao {
+      margin: 0;
+      font-size: 17px;
+      max-width: 60ch;
+    }
+    .comparacao .seta { font-size: 13px; margin-right: 4px; }
+    .comparacao.menos .seta { color: var(--bom); }
+    .comparacao.mais .seta { color: var(--ruim); }
+    .fatos { margin: 6px 0 0; color: var(--grafite); max-width: 70ch; }
+
+    /* Gráfico */
+    .grafico-area { margin-top: 28px; }
+    .legenda {
+      display: flex;
+      gap: 20px;
+      font-size: 14px;
+      color: var(--grafite);
+      margin-bottom: 8px;
+    }
+    .chave {
+      display: inline-block;
+      width: 16px;
+      height: 2px;
+      border-radius: 2px;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    .grafico { position: relative; }
+    .grafico svg { display: block; width: 100%; overflow: visible; }
+    .grafico:focus-visible { outline-offset: 6px; }
+    .grafico text {
+      font-size: 12px;
+      fill: var(--grafite);
+      font-variant-numeric: tabular-nums;
+    }
+    .grafico .rotulo-fim { font-size: 14px; font-weight: 700; fill: var(--tinta); }
+    .dica {
+      position: absolute;
+      top: 0;
+      pointer-events: none;
+      background: var(--folha);
+      border: 1px solid var(--linha);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(23, 33, 29, 0.12);
+    }
+    .dica-dia { color: var(--grafite); margin-bottom: 2px; }
+    .dica-linha { display: flex; align-items: center; gap: 6px; }
+    .dica-linha strong { font-variant-numeric: tabular-nums; }
+    .dica-linha span { color: var(--grafite); }
+    .dados-grafico { margin-top: 8px; font-size: 14px; color: var(--grafite); }
+    .dados-grafico summary { cursor: pointer; width: fit-content; }
+    .dados-grafico table { margin-top: 8px; border-collapse: collapse; }
+    .dados-grafico td, .dados-grafico th {
+      padding: 2px 16px 2px 0;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .dados-grafico th:first-child, .dados-grafico td:first-child { text-align: left; }
+    @media (prefers-reduced-motion: no-preference) {
+      .desenhar { animation: desenhar 0.9s cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+    }
+    @keyframes desenhar { from { stroke-dashoffset: var(--comprimento); } }
+
+    /* Corpo */
+    .corpo {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 24px 64px;
+      display: grid;
+      gap: 40px;
+    }
+    @media (min-width: 900px) {
+      .corpo { grid-template-columns: 300px 1fr; align-items: start; gap: 56px; }
+      .onde { position: sticky; top: 24px; }
+    }
+    .corpo h2 { font-size: 20px; letter-spacing: -0.01em; margin: 0 0 16px; }
+
+    /* Onde foi */
+    .ranking { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+    .ranking-topo {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 15px;
+    }
+    .ranking-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ranking-valor { font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+    .ranking-barra {
+      margin-top: 6px;
+      height: 8px;
+      border-radius: 0 4px 4px 0;
+      background: var(--cobalto);
+      min-width: 2px;
+    }
+    .vazio { color: var(--grafite); margin: 0; }
+
+    /* Lançamentos */
+    .lista {
+      background: var(--folha);
+      border-radius: 16px;
+      padding: 8px 0;
+    }
+    .lista-cabeca {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .lista-cabeca label { font-size: 14px; color: var(--grafite); cursor: pointer; }
+    .dia { padding: 8px 0; }
+    .dia + .dia { border-top: 1px solid var(--linha); }
+    .dia-cabeca {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 20px 4px;
+      font-size: 14px;
+      color: var(--grafite);
+      font-weight: 600;
+    }
+    .dia-cabeca span:last-child { font-variant-numeric: tabular-nums; }
+    .lanc summary {
+      list-style: none;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 16px;
+      padding: 10px 20px;
+      cursor: pointer;
+    }
+    .lanc summary::-webkit-details-marker { display: none; }
+    .lanc summary:hover { background: var(--papel); }
+    .lanc[open] summary { background: var(--papel); }
+    .lanc-nome {
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .lanc-valor {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .lanc-valor.credito { color: var(--bom); }
+    .lanc-meta {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--grafite);
+    }
+    .lanc-meta svg { flex: none; }
+    .lanc-detalhe {
+      padding: 4px 20px 16px;
+      background: var(--papel);
+      font-size: 14px;
+    }
+    .lanc-detalhe dl {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 4px 16px;
+      margin: 0 0 12px;
+    }
+    .lanc-detalhe dt { color: var(--grafite); }
+    .lanc-detalhe dd { margin: 0; overflow-wrap: anywhere; }
+    .botao-apagar {
+      border: 1px solid var(--linha);
+      background: var(--folha);
+      color: var(--ruim);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .lista-vazia { padding: 32px 20px; text-align: center; }
+    .lista-vazia p { color: var(--grafite); margin: 0 0 16px; }
+
+    /* Janela de importação */
+    dialog {
+      width: min(760px, calc(100vw - 24px));
+      max-height: calc(100vh - 48px);
+      border: 0;
+      border-radius: 16px;
+      padding: 0;
+      background: var(--folha);
+      color: var(--tinta);
+      box-shadow: var(--sombra-janela);
+    }
+    dialog::backdrop { background: rgba(16, 22, 20, 0.5); }
+    .janela-cabeca {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 24px 0;
+    }
+    .janela-cabeca h2 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+    .janela-corpo { padding: 8px 24px 24px; }
+    .janela-corpo > p { color: var(--grafite); margin: 0 0 16px; max-width: 62ch; }
+    .soltar {
+      display: grid;
+      place-items: center;
+      gap: 4px;
+      padding: 32px 16px;
+      border: 2px dashed var(--linha);
+      border-radius: 12px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .soltar:hover, .soltar.ativo { border-color: var(--cobalto); background: var(--cobalto-lavado); }
+    .soltar:focus-within { border-color: var(--cobalto); }
+    .soltar strong { font-size: 17px; }
+    .soltar span { color: var(--grafite); font-size: 14px; }
+    .soltar input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+    #faturaStatus { margin: 12px 0 0; color: var(--grafite); min-height: 1.5em; }
+    #faturaProgresso { width: 100%; height: 6px; margin-top: 12px; accent-color: var(--cobalto); }
+    #faturaResumo {
+      white-space: pre-line;
+      margin: 16px 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--papel);
+    }
+    #faturaResumo.ok { box-shadow: inset 3px 0 0 var(--bom); }
+    #faturaResumo.aviso { box-shadow: inset 3px 0 0 var(--ruim); }
+    .previa-tabela { max-height: 46vh; overflow: auto; border: 1px solid var(--linha); border-radius: 8px; }
+    .previa-tabela table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .previa-tabela th {
+      position: sticky;
+      top: 0;
+      background: var(--folha);
+      text-align: left;
+      font-weight: 600;
+      color: var(--grafite);
+      padding: 8px;
+      border-bottom: 1px solid var(--linha);
+    }
+    .previa-tabela td { padding: 7px 8px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+    .previa-tabela .valor { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .previa-tabela .detalhe { color: var(--grafite); }
+    .previa-tabela tr.apagado td { opacity: 0.45; }
+    .janela-acoes {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .janela-acoes details { font-size: 14px; color: var(--grafite); }
+    .janela-acoes summary { cursor: pointer; }
+    #faturaTexto {
       white-space: pre-wrap;
       font-size: 12px;
-      max-height: 300px;
+      max-height: 240px;
       overflow: auto;
+      background: var(--papel);
+      padding: 12px;
+      border-radius: 8px;
     }
   </style>
   <script
@@ -124,227 +474,701 @@
   </script>
 </head>
 <body>
-<main>
-  <h1>Meus Gastos</h1>
 
-  <section id="telaLogin" class="caixa oculto">
+<section id="telaLogin" class="entrada oculto">
+  <div class="entrada-caixa">
+    <h1>Meus Gastos</h1>
+    <p>Entre com o mesmo e-mail e senha que você usa no app.</p>
     <form id="formLogin">
-      <input id="email" type="email" placeholder="E-mail" required>
-      <input id="senha" type="password" placeholder="Senha" required>
-      <button class="primario" type="submit">Entrar</button>
-      <div id="erroLogin" class="erro"></div>
-    </form>
-  </section>
-
-  <section id="telaDados" class="oculto">
-    <div class="barra">
-      <select id="mes"></select>
-      <div>
-        <label><input id="mostrarTestes" type="checkbox"> mostrar testes</label>
-        <button id="sair">Sair</button>
+      <div class="campo">
+        <label for="email">E-mail</label>
+        <input id="email" type="email" autocomplete="email" required>
       </div>
-    </div>
+      <div class="campo">
+        <label for="senha">Senha</label>
+        <input id="senha" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="botao botao-principal" type="submit">Entrar</button>
+      <div id="erroLogin" class="erro" role="alert"></div>
+    </form>
+  </div>
+</section>
 
-    <details class="caixa">
-      <summary>Importar fatura (PDF ou print)</summary>
-      <p class="detalhe">
-        O arquivo é lido aqui no navegador e não é enviado para lugar nenhum.
-        Só os lançamentos que você confirmar vão para o banco.
-      </p>
+<div id="telaDados" class="oculto">
+  <header class="topo">
+    <span class="marca">Meus Gastos</span>
+    <nav class="meses" aria-label="Mês">
+      <button id="mesAnterior" type="button" aria-label="Mês anterior">‹</button>
+      <span id="nomeMes" aria-live="polite"></span>
+      <button id="mesSeguinte" type="button" aria-label="Próximo mês">›</button>
+    </nav>
+    <button id="abrirFatura" class="botao botao-principal" type="button">Importar fatura</button>
+    <button id="sair" class="botao-texto" type="button">Sair</button>
+  </header>
+
+  <main id="painel" class="painel">
+    <section class="heroi" aria-labelledby="rotuloTotal">
+      <p id="rotuloTotal"></p>
+      <p id="total" class="total"></p>
+      <p id="comparacao" class="comparacao"></p>
+      <p id="fatos" class="fatos"></p>
+
+      <div class="grafico-area">
+        <div class="legenda" aria-hidden="true">
+          <span><i class="chave" style="background: var(--cobalto)"></i><span id="legendaAtual"></span></span>
+          <span><i class="chave" style="background: var(--serie-cinza)"></i><span id="legendaAnterior"></span></span>
+        </div>
+        <div id="grafico" class="grafico" tabindex="0" role="img"></div>
+        <details class="dados-grafico">
+          <summary>Ver os valores dia a dia</summary>
+          <table id="tabelaGrafico"></table>
+        </details>
+      </div>
+    </section>
+
+    <div class="corpo">
+      <section class="onde" aria-labelledby="tituloOnde">
+        <h2 id="tituloOnde">Onde foi</h2>
+        <ol id="ranking" class="ranking"></ol>
+      </section>
+
+      <section aria-labelledby="tituloLista">
+        <div class="lista-cabeca">
+          <h2 id="tituloLista">Lançamentos</h2>
+          <label><input id="mostrarTestes" type="checkbox"> Mostrar testes</label>
+        </div>
+        <div id="lista" class="lista"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="janelaFatura" aria-labelledby="tituloFatura">
+  <div class="janela-cabeca">
+    <h2 id="tituloFatura">Importar fatura</h2>
+    <button id="fecharFatura" class="botao-texto" type="button">Fechar</button>
+  </div>
+  <div class="janela-corpo">
+    <p>
+      Use o PDF do app do Bradesco ou um print da fatura. O arquivo é lido aqui
+      no navegador e não é enviado para lugar nenhum.
+    </p>
+    <label id="soltar" class="soltar">
+      <strong>Escolher arquivo</strong>
+      <span>ou arraste o PDF ou a imagem para cá</span>
       <input id="faturaArquivo" type="file" accept="application/pdf,image/*">
-      <progress id="faturaProgresso" class="oculto" max="1" value="0"></progress>
-      <div id="faturaStatus"></div>
-      <div id="faturaPrevia" class="oculto">
-        <div id="faturaResumo"></div>
+    </label>
+    <progress id="faturaProgresso" class="oculto" max="1" value="0"></progress>
+    <p id="faturaStatus" aria-live="polite"></p>
+
+    <div id="faturaPrevia" class="oculto">
+      <div id="faturaResumo"></div>
+      <div class="previa-tabela">
         <table>
           <thead>
             <tr>
-              <th></th><th>Data</th><th>Histórico</th>
-              <th class="valor">Valor</th><th>Situação</th>
+              <th><span class="so-leitor">Importar</span></th>
+              <th>Data</th>
+              <th>Descrição</th>
+              <th class="valor">Valor</th>
+              <th>Situação</th>
             </tr>
           </thead>
           <tbody id="faturaLinhas"></tbody>
         </table>
-        <p><button id="faturaImportar" class="primario">Importar</button></p>
+      </div>
+      <div class="janela-acoes">
         <details>
-          <summary class="detalhe">Ver texto lido pelo OCR</summary>
+          <summary>Ver o texto lido do arquivo</summary>
           <pre id="faturaTexto"></pre>
         </details>
+        <button id="faturaImportar" class="botao botao-principal" type="button">Importar</button>
       </div>
-    </details>
-
-    <div class="caixa numeros">
-      <div class="numero"><span>Gasto no mês</span><strong id="total">–</strong></div>
-      <div class="numero"><span>Lançamentos</span><strong id="qtd">–</strong></div>
-      <div class="numero"><span>Maior gasto</span><strong id="maior">–</strong></div>
     </div>
-
-    <div class="caixa">
-      <h2 style="font-size:16px;margin:0 0 8px">Por estabelecimento</h2>
-      <table>
-        <thead><tr><th>Estabelecimento</th><th class="valor">Total</th></tr></thead>
-        <tbody id="porLoja"></tbody>
-      </table>
-    </div>
-
-    <div class="caixa">
-      <h2 style="font-size:16px;margin:0 0 8px">Lançamentos</h2>
-      <table>
-        <thead>
-          <tr><th>Data</th><th>Estabelecimento</th><th class="valor">Valor</th><th></th></tr>
-        </thead>
-        <tbody id="lancamentos"></tbody>
-      </table>
-    </div>
-  </section>
-</main>
+  </div>
+</dialog>
 
 <script>
   const cfg = window.GASTOS_CONFIG;
   const db = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
   const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-  const dataHora = new Intl.DateTimeFormat("pt-BR", {
-    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
   const $ = (id) => document.getElementById(id);
-
-  let registros = [];
-
-  function preencherMeses() {
-    const agora = new Date();
-    for (let i = 0; i < 24; i++) {
-      const d = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
-      const opt = document.createElement("option");
-      opt.value = `${d.getFullYear()}-${d.getMonth()}`;
-      opt.textContent = d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
-      $("mes").append(opt);
-    }
-  }
-
-  function intervaloDoMes() {
-    const [ano, mes] = $("mes").value.split("-").map(Number);
-    return [new Date(ano, mes, 1), new Date(ano, mes + 1, 1)];
-  }
-
-  async function carregar() {
-    const [inicio, fim] = intervaloDoMes();
-    const { data, error } = await db
-      .from("compras")
-      .select("*")
-      .gte("recebido_em", inicio.toISOString())
-      .lt("recebido_em", fim.toISOString())
-      .order("recebido_em", { ascending: false });
-    if (error) {
-      alert("Erro ao carregar: " + error.message);
-      return;
-    }
-    registros = data;
-    desenhar();
-  }
-
-  // Compras somam, estornos subtraem; pagamento da fatura não é gasto.
+  const SVG = "http://www.w3.org/2000/svg";
   const NAO_CONTA = ["teste", "pagamento_fatura", "saldo_anterior"];
+  const reduzMovimento = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const nomeMesLongo = (d) =>
+    d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const nomeMesCurto = (d) => d.toLocaleDateString("pt-BR", { month: "long" });
+  const diasNoMes = (d) => new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const primeiroDia = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
+  const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+  const hoje = new Date();
+  let mesSel = primeiroDia(hoje);
+  let doMes = [];
+  let doAnterior = [];
+  let jaAnimou = false;
+
+  // ---------------------------------------------------------------------
+  // Dados
+  // ---------------------------------------------------------------------
 
   function sinal(r) {
     return r.tipo === "estorno" ? -1 : 1;
   }
 
-  function origem(r) {
-    if (r.origem === "fatura") return r.parcela ? "📄 fatura (parcela)" : "📄 fatura";
-    return r.confirmado_fatura ? "📱 notificação ✓ fatura" : "📱 notificação";
+  function valorQueConta(r) {
+    if (NAO_CONTA.includes(r.tipo) || r.valor == null) return 0;
+    return sinal(r) * Math.abs(Number(r.valor));
   }
 
-  function celula(texto, classe) {
-    const td = document.createElement("td");
-    td.textContent = texto;
-    if (classe) td.className = classe;
-    return td;
+  function ehDoMesAtual() {
+    return mesSel.getFullYear() === hoje.getFullYear() &&
+      mesSel.getMonth() === hoje.getMonth();
   }
 
-  function desenhar() {
-    const visiveis = registros.filter(
-      (r) => $("mostrarTestes").checked || r.tipo !== "teste",
-    );
-    const contaveis = visiveis.filter(
-      (r) => !NAO_CONTA.includes(r.tipo) && r.valor != null,
-    );
-    const total = contaveis.reduce((s, r) => s + sinal(r) * Math.abs(r.valor), 0);
-    const maior = contaveis
-      .filter((r) => r.tipo !== "estorno")
-      .reduce((m, r) => Math.max(m, Number(r.valor)), 0);
-
-    $("total").textContent = moeda.format(total);
-    $("qtd").textContent = contaveis.length;
-    $("maior").textContent = moeda.format(maior);
-
-    const porLoja = new Map();
-    for (const r of contaveis) {
-      const nome = r.estabelecimento || "(não identificado)";
-      porLoja.set(nome, (porLoja.get(nome) || 0) + sinal(r) * Math.abs(r.valor));
-    }
-    const corpoLoja = $("porLoja");
-    corpoLoja.replaceChildren();
-    [...porLoja.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .forEach(([nome, soma]) => {
-        const tr = document.createElement("tr");
-        tr.append(celula(nome), celula(moeda.format(soma), "valor"));
-        corpoLoja.append(tr);
-      });
-
-    const corpo = $("lancamentos");
-    corpo.replaceChildren();
-    for (const r of visiveis) {
-      const tr = document.createElement("tr");
-      const loja = celula(r.estabelecimento || "(não identificado)");
-      const detalhe = document.createElement("div");
-      detalhe.className = "detalhe";
-      detalhe.textContent = [
-        origem(r),
-        r.tipo,
-        r.cartao && `final ${r.cartao}`,
-        r.texto_original,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      loja.append(detalhe);
-
-      const valor = r.valor == null
-        ? "–"
-        : moeda.format(sinal(r) * Math.abs(r.valor));
-      const tdValor = celula(valor, "valor" + (r.tipo === "estorno" ? " estorno" : ""));
-
-      const apagar = document.createElement("button");
-      apagar.className = "apagar";
-      apagar.textContent = "apagar";
-      apagar.onclick = () => remover(r.id);
-      const tdApagar = document.createElement("td");
-      tdApagar.append(apagar);
-
-      tr.append(
-        celula(dataHora.format(new Date(r.recebido_em))),
-        loja,
-        tdValor,
-        tdApagar,
-      );
-      corpo.append(tr);
-    }
-  }
-
-  async function remover(id) {
-    if (!confirm("Apagar este lançamento?")) return;
-    const { error } = await db.from("compras").delete().eq("id", id);
+  async function carregar() {
+    const anterior = new Date(mesSel.getFullYear(), mesSel.getMonth() - 1, 1);
+    const fim = new Date(mesSel.getFullYear(), mesSel.getMonth() + 1, 1);
+    $("painel").classList.add("carregando");
+    const { data, error } = await db
+      .from("compras")
+      .select("*")
+      .gte("recebido_em", anterior.toISOString())
+      .lt("recebido_em", fim.toISOString())
+      .order("recebido_em", { ascending: false });
+    $("painel").classList.remove("carregando");
     if (error) {
-      alert(error.message);
+      alert("Não foi possível carregar os gastos: " + error.message);
+      return;
+    }
+    doMes = data.filter((r) => new Date(r.recebido_em) >= mesSel);
+    doAnterior = data.filter((r) => new Date(r.recebido_em) < mesSel);
+    desenhar();
+  }
+
+  function acumulado(lista, dias) {
+    const porDia = new Array(dias).fill(0);
+    for (const r of lista) {
+      const dia = new Date(r.recebido_em).getDate();
+      if (dia <= dias) porDia[dia - 1] += valorQueConta(r);
+    }
+    let soma = 0;
+    return porDia.map((v) => (soma += v));
+  }
+
+  // ---------------------------------------------------------------------
+  // Topo e herói
+  // ---------------------------------------------------------------------
+
+  function desenharMes() {
+    $("nomeMes").textContent = maiuscula(nomeMesLongo(mesSel));
+    $("mesSeguinte").disabled = ehDoMesAtual();
+  }
+
+  function desenharTotal(total) {
+    const el = $("total");
+    el.replaceChildren();
+    const partes = moeda.formatToParts(total);
+    const simbolo = document.createElement("span");
+    simbolo.className = "moeda-simbolo";
+    simbolo.textContent = "R$";
+    const inteiro = partes
+      .filter((p) => ["minusSign", "integer", "group"].includes(p.type))
+      .map((p) => p.value)
+      .join("");
+    const fracao = partes.find((p) => p.type === "fraction")?.value ?? "00";
+    const centavos = document.createElement("span");
+    centavos.className = "centavos";
+    centavos.textContent = "," + fracao;
+    el.append(simbolo, inteiro, centavos);
+    el.setAttribute("aria-label", moeda.format(total));
+  }
+
+  function desenharHeroi(atual, anterior) {
+    const total = atual.reduce((s, r) => s + valorQueConta(r), 0);
+    const mesAtual = nomeMesCurto(mesSel);
+    const mesAnterior = nomeMesCurto(
+      new Date(mesSel.getFullYear(), mesSel.getMonth() - 1, 1),
+    );
+
+    $("rotuloTotal").textContent = ehDoMesAtual()
+      ? `${maiuscula(mesAtual)} até agora`
+      : `Total de ${nomeMesLongo(mesSel)}`;
+    desenharTotal(total);
+
+    // Comparação com o mês anterior até o mesmo dia.
+    const comp = $("comparacao");
+    comp.replaceChildren();
+    comp.className = "comparacao";
+    const diasAnt = diasNoMes(new Date(mesSel.getFullYear(), mesSel.getMonth() - 1, 1));
+    const acumAnt = acumulado(anterior, diasAnt);
+    if (!anterior.length) {
+      comp.textContent = `Ainda não há gastos de ${mesAnterior} para comparar.`;
+    } else {
+      const dia = ehDoMesAtual() ? hoje.getDate() : diasAnt;
+      const base = acumAnt[Math.min(dia, diasAnt) - 1];
+      const diferenca = total - base;
+      const seta = document.createElement("span");
+      seta.className = "seta";
+      seta.setAttribute("aria-hidden", "true");
+      const quando = ehDoMesAtual() ? ` até o dia ${dia}` : "";
+      if (Math.abs(diferenca) < 0.005) {
+        comp.textContent = `O mesmo que em ${mesAnterior}${quando}.`;
+      } else if (diferenca < 0) {
+        comp.classList.add("menos");
+        seta.textContent = "▼";
+        comp.append(seta, `${moeda.format(-diferenca)} a menos que em ${mesAnterior}${quando}`);
+      } else {
+        comp.classList.add("mais");
+        seta.textContent = "▲";
+        comp.append(seta, `${moeda.format(diferenca)} a mais que em ${mesAnterior}${quando}`);
+      }
+    }
+
+    const contaveis = atual.filter((r) => valorQueConta(r) > 0);
+    const maior = contaveis.reduce((m, r) => (!m || valorQueConta(r) > valorQueConta(m) ? r : m), null);
+    $("fatos").textContent = contaveis.length
+      ? `${contaveis.length} ${contaveis.length === 1 ? "lançamento" : "lançamentos"}. ` +
+        `A maior foi ${moeda.format(valorQueConta(maior))} em ` +
+        `${maior.estabelecimento || "estabelecimento não identificado"}.`
+      : "";
+
+    $("legendaAtual").textContent = mesAtual;
+    $("legendaAnterior").textContent = mesAnterior;
+    desenharGrafico(acumulado(atual, diasNoMes(mesSel)), acumAnt, mesAtual, mesAnterior);
+  }
+
+  // ---------------------------------------------------------------------
+  // Gráfico: gasto acumulado no mês contra o mês anterior
+  // ---------------------------------------------------------------------
+
+  function passoRedondo(bruto) {
+    const potencia = 10 ** Math.floor(Math.log10(bruto));
+    const n = bruto / potencia;
+    const passo = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return passo * potencia;
+  }
+
+  function el(nome, attrs = {}, pai) {
+    const e = document.createElementNS(SVG, nome);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (pai) pai.append(e);
+    return e;
+  }
+
+  function desenharGrafico(atual, anterior, nomeAtual, nomeAnterior) {
+    const caixa = $("grafico");
+    caixa.replaceChildren();
+    const N = atual.length;
+    const ultimoDia = ehDoMesAtual() ? hoje.getDate() : N;
+    const visivel = atual.slice(0, ultimoDia);
+    const ant = anterior.slice(0, N);
+
+    const L = caixa.clientWidth || 600;
+    const A = 220;
+    const m = { t: 12, r: 8, b: 28, l: 8 };
+    const maximo = Math.max(1, ...visivel, ...ant);
+    const passo = passoRedondo(maximo / 3);
+    const topo = Math.ceil(maximo / passo) * passo;
+    const x = (d) => m.l + ((d - 1) / Math.max(1, N - 1)) * (L - m.l - m.r);
+    const y = (v) => m.t + (1 - v / topo) * (A - m.t - m.b);
+
+    const svg = el("svg", { viewBox: `0 0 ${L} ${A}`, height: A }, caixa);
+    svg.setAttribute("aria-hidden", "true");
+
+    // Grade
+    for (let v = 0; v <= topo + 0.001; v += passo) {
+      el("line", {
+        x1: m.l, x2: L - m.r, y1: y(v), y2: y(v),
+        stroke: "var(--linha)", "stroke-width": 1,
+      }, svg);
+      const t = el("text", { x: m.l, y: y(v) - 6 }, svg);
+      t.textContent = v === 0 ? "" : moeda.format(v).replace(",00", "");
+    }
+    for (const d of [1, 8, 15, 22, 29].filter((d) => d <= N)) {
+      const t = el("text", { x: x(d), y: A - 8, "text-anchor": d === 1 ? "start" : "middle" }, svg);
+      t.textContent = `${d} ${nomeAtual.slice(0, 3)}`;
+    }
+
+    const caminho = (serie) =>
+      serie.map((v, i) => `${i ? "L" : "M"}${x(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join("");
+
+    // Mês anterior: cinza, contexto
+    if (ant.length > 1) {
+      el("path", {
+        d: caminho(ant), fill: "none", stroke: "var(--serie-cinza)",
+        "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round",
+      }, svg);
+    }
+
+    // Mês atual: área lavada + linha cobalto
+    if (visivel.length) {
+      const base = y(0).toFixed(1);
+      el("path", {
+        d: `${caminho(visivel)}L${x(visivel.length).toFixed(1)},${base}L${x(1).toFixed(1)},${base}Z`,
+        fill: "var(--cobalto-lavado)",
+      }, svg);
+      const linha = el("path", {
+        d: caminho(visivel), fill: "none", stroke: "var(--cobalto)",
+        "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round",
+      }, svg);
+      if (!jaAnimou && !reduzMovimento) {
+        const comprimento = linha.getTotalLength();
+        linha.style.setProperty("--comprimento", comprimento);
+        linha.setAttribute("stroke-dasharray", comprimento);
+        linha.classList.add("desenhar");
+        jaAnimou = true;
+      }
+      const fx = x(visivel.length);
+      const fy = y(visivel[visivel.length - 1]);
+      el("circle", {
+        cx: fx, cy: fy, r: 4.5, fill: "var(--cobalto)",
+        stroke: "var(--papel)", "stroke-width": 2,
+      }, svg);
+      const rotulo = el("text", { class: "rotulo-fim", y: fy - 12 }, svg);
+      rotulo.textContent = moeda.format(visivel[visivel.length - 1]);
+      const perto = fx > L - 120;
+      rotulo.setAttribute("x", perto ? fx : fx + 2);
+      rotulo.setAttribute("text-anchor", perto ? "end" : "start");
+    }
+
+    // Camada de leitura: mira vertical + dica
+    const mira = el("line", {
+      y1: m.t, y2: A - m.b, stroke: "var(--grafite)", "stroke-width": 1, opacity: 0,
+    }, svg);
+    const pontoAtual = el("circle", { r: 4, fill: "var(--cobalto)", stroke: "var(--papel)", "stroke-width": 2, opacity: 0 }, svg);
+    const pontoAnt = el("circle", { r: 4, fill: "var(--serie-cinza)", stroke: "var(--papel)", "stroke-width": 2, opacity: 0 }, svg);
+    const dica = document.createElement("div");
+    dica.className = "dica oculto";
+    caixa.append(dica);
+
+    function linhaDica(cor, valor, nome) {
+      const div = document.createElement("div");
+      div.className = "dica-linha";
+      const chave = document.createElement("i");
+      chave.className = "chave";
+      chave.style.background = cor;
+      chave.style.marginRight = "0";
+      const forte = document.createElement("strong");
+      forte.textContent = moeda.format(valor);
+      const span = document.createElement("span");
+      span.textContent = nome;
+      div.append(chave, forte, span);
+      return div;
+    }
+
+    function mostrarDia(d) {
+      d = Math.max(1, Math.min(N, d));
+      const px = x(d);
+      mira.setAttribute("x1", px);
+      mira.setAttribute("x2", px);
+      mira.setAttribute("opacity", 0.5);
+      dica.replaceChildren();
+      const titulo = document.createElement("div");
+      titulo.className = "dica-dia";
+      titulo.textContent = `Até ${d} de ${nomeAtual}`;
+      dica.append(titulo);
+      if (d <= visivel.length) {
+        pontoAtual.setAttribute("cx", px);
+        pontoAtual.setAttribute("cy", y(visivel[d - 1]));
+        pontoAtual.setAttribute("opacity", 1);
+        dica.append(linhaDica("var(--cobalto)", visivel[d - 1], nomeAtual));
+      } else {
+        pontoAtual.setAttribute("opacity", 0);
+      }
+      if (d <= ant.length) {
+        pontoAnt.setAttribute("cx", px);
+        pontoAnt.setAttribute("cy", y(ant[d - 1]));
+        pontoAnt.setAttribute("opacity", 1);
+        dica.append(linhaDica("var(--serie-cinza)", ant[d - 1], nomeAnterior));
+      } else {
+        pontoAnt.setAttribute("opacity", 0);
+      }
+      dica.classList.remove("oculto");
+      const largura = dica.offsetWidth;
+      dica.style.left = `${Math.min(Math.max(0, px - largura / 2), L - largura)}px`;
+      dica.style.top = `${-dica.offsetHeight - 4}px`;
+      caixa.dataset.dia = d;
+    }
+
+    function esconder() {
+      mira.setAttribute("opacity", 0);
+      pontoAtual.setAttribute("opacity", 0);
+      pontoAnt.setAttribute("opacity", 0);
+      dica.classList.add("oculto");
+    }
+
+    const alvo = el("rect", { x: 0, y: 0, width: L, height: A, fill: "transparent" }, svg);
+    alvo.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * L;
+      mostrarDia(Math.round(1 + ((px - m.l) / (L - m.l - m.r)) * (N - 1)));
+    });
+    alvo.addEventListener("pointerleave", esconder);
+    caixa.onfocus = () => mostrarDia(Number(caixa.dataset.dia) || visivel.length || 1);
+    caixa.onblur = esconder;
+    caixa.onkeydown = (e) => {
+      const atualDia = Number(caixa.dataset.dia) || 1;
+      if (e.key === "ArrowLeft") mostrarDia(atualDia - 1);
+      else if (e.key === "ArrowRight") mostrarDia(atualDia + 1);
+      else return;
+      e.preventDefault();
+    };
+
+    const fim = visivel.length ? moeda.format(visivel[visivel.length - 1]) : moeda.format(0);
+    caixa.setAttribute(
+      "aria-label",
+      `Gasto acumulado em ${nomeAtual}: ${fim}. Use as setas para ver cada dia.`,
+    );
+
+    // Tabela equivalente
+    const tabela = $("tabelaGrafico");
+    tabela.replaceChildren();
+    const cab = tabela.insertRow();
+    for (const t of ["Dia", maiuscula(nomeAtual), maiuscula(nomeAnterior)]) {
+      const th = document.createElement("th");
+      th.textContent = t;
+      cab.append(th);
+    }
+    for (let d = 1; d <= N; d++) {
+      const tr = tabela.insertRow();
+      tr.insertCell().textContent = d;
+      tr.insertCell().textContent = d <= visivel.length ? moeda.format(visivel[d - 1]) : "";
+      tr.insertCell().textContent = d <= ant.length ? moeda.format(ant[d - 1]) : "";
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Onde foi
+  // ---------------------------------------------------------------------
+
+  function desenharRanking(atual) {
+    const lista = $("ranking");
+    lista.replaceChildren();
+    const porLoja = new Map();
+    for (const r of atual) {
+      const v = valorQueConta(r);
+      if (!v) continue;
+      const nome = r.estabelecimento || "Não identificado";
+      porLoja.set(nome, (porLoja.get(nome) || 0) + v);
+    }
+    let itens = [...porLoja.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    if (itens.length > 8) {
+      const resto = itens.slice(7).reduce((s, [, v]) => s + v, 0);
+      itens = [...itens.slice(0, 7), [`Outros ${itens.length - 7} lugares`, resto]];
+    }
+    if (!itens.length) {
+      const li = document.createElement("li");
+      li.className = "vazio";
+      li.textContent = "Os lugares onde você mais gasta aparecem aqui.";
+      lista.append(li);
+      return;
+    }
+    const maximo = itens[0][1];
+    for (const [nome, valor] of itens) {
+      const li = document.createElement("li");
+      const topo = document.createElement("div");
+      topo.className = "ranking-topo";
+      const n = document.createElement("span");
+      n.className = "ranking-nome";
+      n.textContent = nome;
+      n.title = nome;
+      const v = document.createElement("span");
+      v.className = "ranking-valor";
+      v.textContent = moeda.format(valor);
+      topo.append(n, v);
+      const barra = document.createElement("div");
+      barra.className = "ranking-barra";
+      barra.style.width = `${(valor / maximo) * 100}%`;
+      li.append(topo, barra);
+      lista.append(li);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Lançamentos
+  // ---------------------------------------------------------------------
+
+  const ICONES = {
+    celular: "M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm4 17h2",
+    papel: "M6 2h8l4 4v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm7 0v5h5M8 12h8M8 16h6",
+  };
+
+  function icone(nome) {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("width", 14);
+    svg.setAttribute("height", 14);
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    el("path", {
+      d: ICONES[nome], fill: "none", stroke: "currentColor",
+      "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round",
+    }, svg);
+    return svg;
+  }
+
+  function descreverOrigem(r) {
+    if (r.origem === "fatura") {
+      return ["papel", r.parcela ? "Parcela, pela fatura" : "Pela fatura"];
+    }
+    return ["celular", r.confirmado_fatura ? "Pela notificação, confirmada na fatura" : "Pela notificação"];
+  }
+
+  const NOMES_TIPO = {
+    compra: "Compra", pix: "Pix", estorno: "Estorno", encargo: "Juros, IOF ou tarifa",
+    pagamento: "Pagamento", transferencia: "Transferência", saque: "Saque",
+    teste: "Teste", outro: "Outro",
+  };
+
+  function linhaDetalhe(dl, termo, valor) {
+    if (!valor) return;
+    const dt = document.createElement("dt");
+    dt.textContent = termo;
+    const dd = document.createElement("dd");
+    dd.textContent = valor;
+    dl.append(dt, dd);
+  }
+
+  function lancamento(r) {
+    const det = document.createElement("details");
+    det.className = "lanc";
+    const sum = document.createElement("summary");
+
+    const nome = document.createElement("span");
+    nome.className = "lanc-nome";
+    nome.textContent = r.estabelecimento || "Estabelecimento não identificado";
+
+    const valor = document.createElement("span");
+    valor.className = "lanc-valor";
+    if (r.valor == null) {
+      valor.textContent = "sem valor";
+    } else if (r.tipo === "estorno") {
+      valor.classList.add("credito");
+      valor.textContent = "− " + moeda.format(Math.abs(r.valor));
+    } else {
+      valor.textContent = moeda.format(Math.abs(r.valor));
+    }
+
+    const meta = document.createElement("span");
+    meta.className = "lanc-meta";
+    const [ic, texto] = descreverOrigem(r);
+    const extra = r.tipo !== "compra" ? `. ${NOMES_TIPO[r.tipo] || r.tipo}` : "";
+    meta.append(icone(ic), texto + extra);
+
+    sum.append(nome, valor, meta);
+
+    const corpo = document.createElement("div");
+    corpo.className = "lanc-detalhe";
+    const dl = document.createElement("dl");
+    linhaDetalhe(dl, "Recebido em", new Date(r.recebido_em).toLocaleString("pt-BR", {
+      dateStyle: "short", timeStyle: "short",
+    }));
+    if (r.data_compra) {
+      const [a, mm, d] = r.data_compra.split("-");
+      linhaDetalhe(dl, "Data da compra", `${d}/${mm}/${a}`);
+    }
+    linhaDetalhe(dl, "Tipo", NOMES_TIPO[r.tipo] || r.tipo);
+    linhaDetalhe(dl, "Cartão", r.cartao && `final ${r.cartao}`);
+    linhaDetalhe(dl, "Texto original", r.texto_original);
+
+    const apagar = document.createElement("button");
+    apagar.type = "button";
+    apagar.className = "botao-apagar";
+    apagar.textContent = "Apagar lançamento";
+    apagar.onclick = () => remover(r);
+    corpo.append(dl, apagar);
+
+    det.append(sum, corpo);
+    return det;
+  }
+
+  function desenharLista(atual) {
+    const caixa = $("lista");
+    caixa.replaceChildren();
+    const visiveis = atual.filter((r) => $("mostrarTestes").checked || r.tipo !== "teste");
+
+    if (!visiveis.length) {
+      const vazio = document.createElement("div");
+      vazio.className = "lista-vazia";
+      const p = document.createElement("p");
+      p.textContent = ehDoMesAtual()
+        ? "Nenhum gasto neste mês ainda. As compras chegam sozinhas pelo app, ou você pode importar a fatura."
+        : `Nenhum gasto registrado em ${nomeMesLongo(mesSel)}.`;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "botao";
+      b.textContent = "Importar fatura";
+      b.onclick = abrirFatura;
+      vazio.append(p, b);
+      caixa.append(vazio);
+      return;
+    }
+
+    const grupos = new Map();
+    for (const r of visiveis) {
+      const d = new Date(r.recebido_em);
+      const chave = d.toDateString();
+      if (!grupos.has(chave)) grupos.set(chave, { data: d, itens: [] });
+      grupos.get(chave).itens.push(r);
+    }
+    for (const { data, itens } of grupos.values()) {
+      const sec = document.createElement("section");
+      sec.className = "dia";
+      const cab = document.createElement("div");
+      cab.className = "dia-cabeca";
+      const nome = document.createElement("span");
+      nome.textContent = maiuscula(
+        data.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "short" }),
+      );
+      const soma = document.createElement("span");
+      soma.textContent = moeda.format(itens.reduce((s, r) => s + valorQueConta(r), 0));
+      cab.append(nome, soma);
+      sec.append(cab, ...itens.map(lancamento));
+      caixa.append(sec);
+    }
+  }
+
+  async function remover(r) {
+    const nome = r.estabelecimento || "este lançamento";
+    if (!confirm(`Apagar ${nome} de ${moeda.format(Math.abs(r.valor || 0))}?`)) return;
+    const { error } = await db.from("compras").delete().eq("id", r.id);
+    if (error) {
+      alert("Não foi possível apagar: " + error.message);
       return;
     }
     carregar();
   }
 
+  function desenhar() {
+    desenharMes();
+    desenharHeroi(doMes, doAnterior);
+    desenharRanking(doMes);
+    desenharLista(doMes);
+  }
+
+  // ---------------------------------------------------------------------
+  // Eventos
+  // ---------------------------------------------------------------------
+
+  function mudarMes(delta) {
+    mesSel = new Date(mesSel.getFullYear(), mesSel.getMonth() + delta, 1);
+    desenharMes();
+    carregar();
+  }
+
+  function abrirFatura() {
+    $("janelaFatura").showModal();
+  }
+
   function mostrar(logado) {
     $("telaLogin").classList.toggle("oculto", logado);
     $("telaDados").classList.toggle("oculto", !logado);
-    if (logado) carregar();
+    if (logado) {
+      desenharMes();
+      carregar();
+    }
   }
 
   $("formLogin").addEventListener("submit", async (e) => {
@@ -354,14 +1178,46 @@
       email: $("email").value,
       password: $("senha").value,
     });
-    if (error) $("erroLogin").textContent = error.message;
+    if (error) {
+      $("erroLogin").textContent = error.message === "Invalid login credentials"
+        ? "E-mail ou senha incorretos."
+        : error.message;
+    }
   });
 
   $("sair").onclick = () => db.auth.signOut();
-  $("mes").onchange = carregar;
-  $("mostrarTestes").onchange = desenhar;
+  $("mesAnterior").onclick = () => mudarMes(-1);
+  $("mesSeguinte").onclick = () => mudarMes(1);
+  $("mostrarTestes").onchange = () => desenharLista(doMes);
+  $("abrirFatura").onclick = abrirFatura;
+  $("fecharFatura").onclick = () => $("janelaFatura").close();
 
-  preencherMeses();
+  // Arrastar e soltar o arquivo na janela de importação
+  const soltar = $("soltar");
+  for (const ev of ["dragenter", "dragover"]) {
+    soltar.addEventListener(ev, (e) => {
+      e.preventDefault();
+      soltar.classList.add("ativo");
+    });
+  }
+  for (const ev of ["dragleave", "drop"]) {
+    soltar.addEventListener(ev, () => soltar.classList.remove("ativo"));
+  }
+  soltar.addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (!e.dataTransfer.files.length) return;
+    $("faturaArquivo").files = e.dataTransfer.files;
+    $("faturaArquivo").dispatchEvent(new Event("change"));
+  });
+
+  let redimensionar;
+  new ResizeObserver(() => {
+    clearTimeout(redimensionar);
+    redimensionar = setTimeout(() => {
+      if (!$("telaDados").classList.contains("oculto")) desenharHeroi(doMes, doAnterior);
+    }, 120);
+  }).observe($("grafico").parentElement);
+
   db.auth.onAuthStateChange((_evento, sessao) => mostrar(!!sessao));
 
   window.gastos = { db, carregar, moeda };

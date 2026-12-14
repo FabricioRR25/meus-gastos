@@ -462,7 +462,7 @@ function mostrarPrevia(fatura, texto) {
       "Confira os valores antes de importar.";
     resumo.className = "aviso";
   }
-  resumo.textContent = partes.join(" · ") + "\n" + conferencia;
+  resumo.textContent = partes.join(", ") + ".\n" + conferencia;
 
   const corpo = $("faturaLinhas");
   corpo.replaceChildren();
