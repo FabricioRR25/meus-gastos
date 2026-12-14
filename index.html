@@ -328,7 +328,15 @@
       border-radius: 0 4px 4px 0;
       background: var(--cobalto);
       min-width: 2px;
+      max-width: 100%;
     }
+    .ranking-outros {
+      margin-top: 6px;
+      padding-top: 14px;
+      border-top: 1px solid var(--linha);
+    }
+    .ranking-outros .ranking-nome { color: var(--grafite); }
+    .ranking-outros .ranking-barra { background: var(--serie-cinza); }
     .vazio { color: var(--grafite); margin: 0; }
 
     /* Lançamentos */
@@ -1022,9 +1030,11 @@
       porLoja.set(nome, (porLoja.get(nome) || 0) + v);
     }
     let itens = [...porLoja.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    let temOutros = false;
     if (itens.length > 8) {
       const resto = itens.slice(7).reduce((s, [, v]) => s + v, 0);
       itens = [...itens.slice(0, 7), [`Outros ${itens.length - 7} lugares`, resto]];
+      temOutros = true;
     }
     if (!itens.length) {
       const li = document.createElement("li");
@@ -1033,8 +1043,10 @@
       lista.append(li);
       return;
     }
-    const maximo = itens[0][1];
-    for (const [nome, valor] of itens) {
+    // "Outros" soma vários lugares e pode passar do primeiro colocado:
+    // a escala usa o maior valor da lista inteira.
+    const maximo = Math.max(...itens.map(([, v]) => v));
+    for (const [i, [nome, valor]] of itens.entries()) {
       const li = document.createElement("li");
       const topo = document.createElement("div");
       topo.className = "ranking-topo";
@@ -1049,6 +1061,7 @@
       const barra = document.createElement("div");
       barra.className = "ranking-barra";
       barra.style.width = `${(valor / maximo) * 100}%`;
+      if (temOutros && i === itens.length - 1) li.className = "ranking-outros";
       li.append(topo, barra);
       lista.append(li);
     }
