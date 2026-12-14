@@ -89,12 +89,39 @@
     .detalhe { color: var(--suave); font-size: 12px; }
     .erro { color: var(--destaque); }
     .apagar { padding: 2px 8px; font-size: 12px; }
+    details > summary { cursor: pointer; font-weight: 600; }
+    #faturaStatus { margin: 8px 0; color: var(--suave); }
+    #faturaProgresso { width: 100%; }
+    #faturaResumo { white-space: pre-line; margin: 12px 0; }
+    #faturaResumo.ok { color: var(--positivo); }
+    #faturaResumo.aviso { color: var(--destaque); }
+    tr.apagado td { opacity: 0.45; }
+    pre {
+      white-space: pre-wrap;
+      font-size: 12px;
+      max-height: 300px;
+      overflow: auto;
+    }
   </style>
   <script
     src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
     integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
     crossorigin="anonymous"></script>
   <script src="config.js"></script>
+  <script
+    src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"
+    integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F"
+    crossorigin="anonymous"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "pdfjs": "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs"
+      },
+      "integrity": {
+        "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs": "sha384-+0ti2moQlmLN7WZHE2RHIf5lV8hHxhxEalN0il3YZceG26fUPyOkR0hp9daxk1i7"
+      }
+    }
+  </script>
 </head>
 <body>
 <main>
@@ -117,6 +144,34 @@
         <button id="sair">Sair</button>
       </div>
     </div>
+
+    <details class="caixa">
+      <summary>Importar fatura (PDF ou print)</summary>
+      <p class="detalhe">
+        O arquivo é lido aqui no navegador e não é enviado para lugar nenhum.
+        Só os lançamentos que você confirmar vão para o banco.
+      </p>
+      <input id="faturaArquivo" type="file" accept="application/pdf,image/*">
+      <progress id="faturaProgresso" class="oculto" max="1" value="0"></progress>
+      <div id="faturaStatus"></div>
+      <div id="faturaPrevia" class="oculto">
+        <div id="faturaResumo"></div>
+        <table>
+          <thead>
+            <tr>
+              <th></th><th>Data</th><th>Histórico</th>
+              <th class="valor">Valor</th><th>Situação</th>
+            </tr>
+          </thead>
+          <tbody id="faturaLinhas"></tbody>
+        </table>
+        <p><button id="faturaImportar" class="primario">Importar</button></p>
+        <details>
+          <summary class="detalhe">Ver texto lido pelo OCR</summary>
+          <pre id="faturaTexto"></pre>
+        </details>
+      </div>
+    </details>
 
     <div class="caixa numeros">
       <div class="numero"><span>Gasto no mês</span><strong id="total">–</strong></div>
@@ -187,9 +242,16 @@
     desenhar();
   }
 
-  // Compras somam, estornos subtraem.
+  // Compras somam, estornos subtraem; pagamento da fatura não é gasto.
+  const NAO_CONTA = ["teste", "pagamento_fatura", "saldo_anterior"];
+
   function sinal(r) {
     return r.tipo === "estorno" ? -1 : 1;
+  }
+
+  function origem(r) {
+    if (r.origem === "fatura") return r.parcela ? "📄 fatura (parcela)" : "📄 fatura";
+    return r.confirmado_fatura ? "📱 notificação ✓ fatura" : "📱 notificação";
   }
 
   function celula(texto, classe) {
@@ -203,7 +265,9 @@
     const visiveis = registros.filter(
       (r) => $("mostrarTestes").checked || r.tipo !== "teste",
     );
-    const contaveis = visiveis.filter((r) => r.tipo !== "teste" && r.valor != null);
+    const contaveis = visiveis.filter(
+      (r) => !NAO_CONTA.includes(r.tipo) && r.valor != null,
+    );
     const total = contaveis.reduce((s, r) => s + sinal(r) * Math.abs(r.valor), 0);
     const maior = contaveis
       .filter((r) => r.tipo !== "estorno")
@@ -235,7 +299,12 @@
       const loja = celula(r.estabelecimento || "(não identificado)");
       const detalhe = document.createElement("div");
       detalhe.className = "detalhe";
-      detalhe.textContent = [r.tipo, r.cartao && `final ${r.cartao}`, r.texto_original]
+      detalhe.textContent = [
+        origem(r),
+        r.tipo,
+        r.cartao && `final ${r.cartao}`,
+        r.texto_original,
+      ]
         .filter(Boolean)
         .join(" · ");
       loja.append(detalhe);
@@ -294,6 +363,9 @@
 
   preencherMeses();
   db.auth.onAuthStateChange((_evento, sessao) => mostrar(!!sessao));
+
+  window.gastos = { db, carregar, moeda };
 </script>
+<script type="module" src="fatura.js"></script>
 </body>
 </html>
