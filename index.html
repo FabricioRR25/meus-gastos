@@ -352,6 +352,28 @@
       gap: 12px;
     }
     .lista-cabeca label { font-size: 14px; color: var(--grafite); cursor: pointer; }
+    .lista-cabeca label[hidden] { display: none; }
+    .titulo-botao {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: -6px 0 0 -8px;
+      padding: 6px 10px 6px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+    .titulo-botao:hover { background: var(--folha); }
+    .seta-lista { color: var(--grafite); }
+    @media (prefers-reduced-motion: no-preference) {
+      .seta-lista { transition: transform 0.2s ease; }
+    }
+    .titulo-botao[aria-expanded="true"] .seta-lista { transform: rotate(90deg); }
+    .contagem { font-weight: 500; color: var(--grafite); }
+    .lista[hidden] { display: none; }
     .dia { padding: 8px 0; }
     .dia + .dia { border-top: 1px solid var(--linha); }
     .dia-cabeca {
@@ -596,10 +618,23 @@
 
       <section aria-labelledby="tituloLista">
         <div class="lista-cabeca">
-          <h2 id="tituloLista">Lançamentos</h2>
-          <label><input id="mostrarTestes" type="checkbox"> Mostrar testes</label>
+          <h2 id="tituloLista">
+            <button id="alternarLista" class="titulo-botao" type="button"
+              aria-expanded="false" aria-controls="lista">
+              <svg class="seta-lista" width="18" height="18" viewBox="0 0 24 24"
+                aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 6l6 6-6 6"></path>
+              </svg>
+              Lançamentos
+              <span id="contagemLista" class="contagem"></span>
+            </button>
+          </h2>
+          <label id="rotuloTestes" hidden>
+            <input id="mostrarTestes" type="checkbox"> Mostrar testes
+          </label>
         </div>
-        <div id="lista" class="lista"></div>
+        <div id="lista" class="lista" hidden></div>
       </section>
     </div>
   </main>
@@ -1168,6 +1203,7 @@
     const caixa = $("lista");
     caixa.replaceChildren();
     const visiveis = atual.filter((r) => $("mostrarTestes").checked || r.tipo !== "teste");
+    $("contagemLista").textContent = visiveis.length ? String(visiveis.length) : "";
 
     if (!visiveis.length) {
       const vazio = document.createElement("div");
@@ -1285,6 +1321,22 @@
   $("mesAnterior").onclick = () => mudarMes(-1);
   $("mesSeguinte").onclick = () => mudarMes(1);
   $("mostrarTestes").onchange = () => desenharLista(doMes);
+
+  // Lançamentos começa recolhido; a escolha fica salva no aparelho.
+  let listaAberta = localStorage.getItem("gastos.listaAberta") === "1";
+
+  function aplicarLista() {
+    $("alternarLista").setAttribute("aria-expanded", String(listaAberta));
+    $("lista").hidden = !listaAberta;
+    $("rotuloTestes").hidden = !listaAberta;
+  }
+
+  $("alternarLista").onclick = () => {
+    listaAberta = !listaAberta;
+    localStorage.setItem("gastos.listaAberta", listaAberta ? "1" : "0");
+    aplicarLista();
+  };
+  aplicarLista();
   $("abrirFatura").onclick = abrirFatura;
   $("fecharFatura").onclick = () => $("janelaFatura").close();
 
