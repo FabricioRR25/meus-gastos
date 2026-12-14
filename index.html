@@ -158,6 +158,36 @@
       .meses { order: 3; width: 100%; justify-content: space-between; }
     }
 
+    .botao-olho {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--linha);
+      border-radius: 8px;
+      background: transparent;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .botao-olho:hover { background: var(--folha); }
+    .botao-olho .risco { display: none; }
+    .botao-olho[data-privado="true"] .risco { display: inline; }
+    @media (max-width: 640px) {
+      .topo { gap: 12px 8px; }
+      .botao-olho { padding: 0 10px; }
+      .botao-olho-texto, .so-largo {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+      }
+      .topo .botao-principal { padding: 9px 12px; }
+      .topo .botao-texto { padding: 6px 4px; }
+    }
+
     main.painel { transition: opacity 0.2s; }
     main.painel.carregando { opacity: 0.5; }
 
@@ -222,7 +252,6 @@
     .grafico text {
       font-size: 12px;
       fill: var(--grafite);
-      font-variant-numeric: tabular-nums;
     }
     .grafico .rotulo-fim { font-size: 14px; font-weight: 700; fill: var(--tinta); }
     .dica {
@@ -239,7 +268,6 @@
     }
     .dica-dia { color: var(--grafite); margin-bottom: 2px; }
     .dica-linha { display: flex; align-items: center; gap: 6px; }
-    .dica-linha strong { font-variant-numeric: tabular-nums; }
     .dica-linha span { color: var(--grafite); }
     .dados-grafico { margin-top: 8px; font-size: 14px; color: var(--grafite); }
     .dados-grafico summary { cursor: pointer; width: fit-content; }
@@ -261,11 +289,21 @@
       margin: 0 auto;
       padding: 40px 24px 64px;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 40px;
     }
     @media (min-width: 900px) {
-      .corpo { grid-template-columns: 300px 1fr; align-items: start; gap: 56px; }
+      .corpo {
+        grid-template-columns: 300px minmax(0, 1fr);
+        align-items: start;
+        gap: 56px;
+      }
       .onde { position: sticky; top: 24px; }
+    }
+    @media (max-width: 640px) {
+      .topo, .heroi { padding-left: 16px; padding-right: 16px; }
+      .corpo { padding: 32px 16px 48px; }
+      .lanc summary, .dia-cabeca, .lanc-detalhe { padding-left: 16px; padding-right: 16px; }
     }
     .corpo h2 { font-size: 20px; letter-spacing: -0.01em; margin: 0 0 16px; }
 
@@ -277,8 +315,13 @@
       gap: 12px;
       font-size: 15px;
     }
-    .ranking-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ranking-valor { font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+    .ranking-nome {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .ranking-valor { font-weight: 600; flex: none; }
     .ranking-barra {
       margin-top: 6px;
       height: 8px;
@@ -311,11 +354,11 @@
       color: var(--grafite);
       font-weight: 600;
     }
-    .dia-cabeca span:last-child { font-variant-numeric: tabular-nums; }
+    .dia-cabeca span:last-child { white-space: nowrap; }
     .lanc summary {
       list-style: none;
       display: grid;
-      grid-template-columns: 1fr auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 2px 16px;
       padding: 10px 20px;
       cursor: pointer;
@@ -331,8 +374,8 @@
     }
     .lanc-valor {
       font-weight: 600;
-      font-variant-numeric: tabular-nums;
       text-align: right;
+      white-space: nowrap;
     }
     .lanc-valor.credito { color: var(--bom); }
     .lanc-meta {
@@ -502,7 +545,18 @@
       <span id="nomeMes" aria-live="polite"></span>
       <button id="mesSeguinte" type="button" aria-label="Próximo mês">›</button>
     </nav>
-    <button id="abrirFatura" class="botao botao-principal" type="button">Importar fatura</button>
+    <button id="alternarValores" class="botao-olho" type="button">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"></path>
+        <circle cx="12" cy="12" r="3"></circle>
+        <path class="risco" d="M4 4l16 16"></path>
+      </svg>
+      <span class="botao-olho-texto"></span>
+    </button>
+    <button id="abrirFatura" class="botao botao-principal" type="button">
+      <span>Importar<span class="so-largo"> fatura</span></span>
+    </button>
     <button id="sair" class="botao-texto" type="button">Sair</button>
   </header>
 
@@ -604,6 +658,14 @@
   const primeiroDia = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
   const maiuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
+  // Modo privado: esconde todos os valores do painel (lembrado no aparelho).
+  let privado = localStorage.getItem("gastos.privado") === "1";
+  const OCULTO = "R$ ••••";
+
+  function dinheiro(v) {
+    return privado ? OCULTO : moeda.format(v);
+  }
+
   const hoje = new Date();
   let mesSel = primeiroDia(hoje);
   let doMes = [];
@@ -674,16 +736,21 @@
     const simbolo = document.createElement("span");
     simbolo.className = "moeda-simbolo";
     simbolo.textContent = "R$";
-    const inteiro = partes
-      .filter((p) => ["minusSign", "integer", "group"].includes(p.type))
-      .map((p) => p.value)
-      .join("");
-    const fracao = partes.find((p) => p.type === "fraction")?.value ?? "00";
+    const inteiro = privado
+      ? "••••"
+      : partes
+        .filter((p) => ["minusSign", "integer", "group"].includes(p.type))
+        .map((p) => p.value)
+        .join("");
+    const fracao = privado
+      ? "••"
+      : partes.find((p) => p.type === "fraction")?.value ?? "00";
     const centavos = document.createElement("span");
     centavos.className = "centavos";
     centavos.textContent = "," + fracao;
-    el.append(simbolo, inteiro, centavos);
-    el.setAttribute("aria-label", moeda.format(total));
+    if (privado) el.append(simbolo, inteiro);
+    else el.append(simbolo, inteiro, centavos);
+    el.setAttribute("aria-label", privado ? "Valor oculto" : moeda.format(total));
   }
 
   function desenharHeroi(atual, anterior) {
@@ -719,11 +786,11 @@
       } else if (diferenca < 0) {
         comp.classList.add("menos");
         seta.textContent = "▼";
-        comp.append(seta, `${moeda.format(-diferenca)} a menos que em ${mesAnterior}${quando}`);
+        comp.append(seta, `${dinheiro(-diferenca)} a menos que em ${mesAnterior}${quando}`);
       } else {
         comp.classList.add("mais");
         seta.textContent = "▲";
-        comp.append(seta, `${moeda.format(diferenca)} a mais que em ${mesAnterior}${quando}`);
+        comp.append(seta, `${dinheiro(diferenca)} a mais que em ${mesAnterior}${quando}`);
       }
     }
 
@@ -731,7 +798,7 @@
     const maior = contaveis.reduce((m, r) => (!m || valorQueConta(r) > valorQueConta(m) ? r : m), null);
     $("fatos").textContent = contaveis.length
       ? `${contaveis.length} ${contaveis.length === 1 ? "lançamento" : "lançamentos"}. ` +
-        `A maior foi ${moeda.format(valorQueConta(maior))} em ` +
+        `A maior foi ${dinheiro(valorQueConta(maior))} em ` +
         `${maior.estabelecimento || "estabelecimento não identificado"}.`
       : "";
 
@@ -785,7 +852,7 @@
         stroke: "var(--linha)", "stroke-width": 1,
       }, svg);
       const t = el("text", { x: m.l, y: y(v) - 6 }, svg);
-      t.textContent = v === 0 ? "" : moeda.format(v).replace(",00", "");
+      t.textContent = v === 0 || privado ? "" : moeda.format(v).replace(",00", "");
     }
     for (const d of [1, 8, 15, 22, 29].filter((d) => d <= N)) {
       const t = el("text", { x: x(d), y: A - 8, "text-anchor": d === 1 ? "start" : "middle" }, svg);
@@ -828,7 +895,7 @@
         stroke: "var(--papel)", "stroke-width": 2,
       }, svg);
       const rotulo = el("text", { class: "rotulo-fim", y: fy - 12 }, svg);
-      rotulo.textContent = moeda.format(visivel[visivel.length - 1]);
+      rotulo.textContent = dinheiro(visivel[visivel.length - 1]);
       const perto = fx > L - 120;
       rotulo.setAttribute("x", perto ? fx : fx + 2);
       rotulo.setAttribute("text-anchor", perto ? "end" : "start");
@@ -852,7 +919,7 @@
       chave.style.background = cor;
       chave.style.marginRight = "0";
       const forte = document.createElement("strong");
-      forte.textContent = moeda.format(valor);
+      forte.textContent = dinheiro(valor);
       const span = document.createElement("span");
       span.textContent = nome;
       div.append(chave, forte, span);
@@ -917,7 +984,7 @@
       e.preventDefault();
     };
 
-    const fim = visivel.length ? moeda.format(visivel[visivel.length - 1]) : moeda.format(0);
+    const fim = visivel.length ? dinheiro(visivel[visivel.length - 1]) : dinheiro(0);
     caixa.setAttribute(
       "aria-label",
       `Gasto acumulado em ${nomeAtual}: ${fim}. Use as setas para ver cada dia.`,
@@ -935,8 +1002,8 @@
     for (let d = 1; d <= N; d++) {
       const tr = tabela.insertRow();
       tr.insertCell().textContent = d;
-      tr.insertCell().textContent = d <= visivel.length ? moeda.format(visivel[d - 1]) : "";
-      tr.insertCell().textContent = d <= ant.length ? moeda.format(ant[d - 1]) : "";
+      tr.insertCell().textContent = d <= visivel.length ? dinheiro(visivel[d - 1]) : "";
+      tr.insertCell().textContent = d <= ant.length ? dinheiro(ant[d - 1]) : "";
     }
   }
 
@@ -977,7 +1044,7 @@
       n.title = nome;
       const v = document.createElement("span");
       v.className = "ranking-valor";
-      v.textContent = moeda.format(valor);
+      v.textContent = dinheiro(valor);
       topo.append(n, v);
       const barra = document.createElement("div");
       barra.className = "ranking-barra";
@@ -1046,9 +1113,9 @@
       valor.textContent = "sem valor";
     } else if (r.tipo === "estorno") {
       valor.classList.add("credito");
-      valor.textContent = "− " + moeda.format(Math.abs(r.valor));
+      valor.textContent = "− " + dinheiro(Math.abs(r.valor));
     } else {
-      valor.textContent = moeda.format(Math.abs(r.valor));
+      valor.textContent = dinheiro(Math.abs(r.valor));
     }
 
     const meta = document.createElement("span");
@@ -1123,7 +1190,7 @@
         data.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "short" }),
       );
       const soma = document.createElement("span");
-      soma.textContent = moeda.format(itens.reduce((s, r) => s + valorQueConta(r), 0));
+      soma.textContent = dinheiro(itens.reduce((s, r) => s + valorQueConta(r), 0));
       cab.append(nome, soma);
       sec.append(cab, ...itens.map(lancamento));
       caixa.append(sec);
@@ -1132,7 +1199,7 @@
 
   async function remover(r) {
     const nome = r.estabelecimento || "este lançamento";
-    if (!confirm(`Apagar ${nome} de ${moeda.format(Math.abs(r.valor || 0))}?`)) return;
+    if (!confirm(`Apagar ${nome} de ${dinheiro(Math.abs(r.valor || 0))}?`)) return;
     const { error } = await db.from("compras").delete().eq("id", r.id);
     if (error) {
       alert("Não foi possível apagar: " + error.message);
@@ -1184,6 +1251,22 @@
         : error.message;
     }
   });
+
+  function desenharBotaoOlho() {
+    const b = $("alternarValores");
+    b.dataset.privado = String(privado);
+    b.querySelector(".botao-olho-texto").textContent =
+      privado ? "Mostrar valores" : "Ocultar valores";
+    b.title = privado ? "Mostrar valores" : "Ocultar valores";
+  }
+
+  $("alternarValores").onclick = () => {
+    privado = !privado;
+    localStorage.setItem("gastos.privado", privado ? "1" : "0");
+    desenharBotaoOlho();
+    if (doMes.length || doAnterior.length) desenhar();
+  };
+  desenharBotaoOlho();
 
   $("sair").onclick = () => db.auth.signOut();
   $("mesAnterior").onclick = () => mudarMes(-1);
