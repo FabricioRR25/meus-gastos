@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gastos Bradesco</title>
+  <style>
+    :root {
+      --fundo: #f6f5f2;
+      --cartao: #ffffff;
+      --texto: #1d1d1f;
+      --suave: #6b6b70;
+      --linha: #e4e2dd;
+      --destaque: #b3001b;
+      --positivo: #1f7a4d;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --fundo: #141416;
+        --cartao: #1e1e21;
+        --texto: #ececee;
+        --suave: #9a9aa2;
+        --linha: #2e2e33;
+        --destaque: #ff5c6c;
+        --positivo: #4fc58a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--fundo);
+      color: var(--texto);
+    }
+    main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 22px; margin: 0 0 16px; }
+    .caixa {
+      background: var(--cartao);
+      border: 1px solid var(--linha);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .oculto { display: none !important; }
+    form { display: grid; gap: 8px; max-width: 360px; }
+    input, select, button {
+      font: inherit;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--linha);
+      background: var(--cartao);
+      color: var(--texto);
+    }
+    button { cursor: pointer; }
+    button.primario {
+      background: var(--destaque);
+      border-color: var(--destaque);
+      color: #fff;
+    }
+    .barra {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .numeros {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+    }
+    .numero span { display: block; color: var(--suave); font-size: 13px; }
+    .numero strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--linha);
+      vertical-align: top;
+    }
+    th { color: var(--suave); font-weight: 600; font-size: 13px; }
+    td.valor, th.valor {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .estorno { color: var(--positivo); }
+    .detalhe { color: var(--suave); font-size: 12px; }
+    .erro { color: var(--destaque); }
+    .apagar { padding: 2px 8px; font-size: 12px; }
+  </style>
+  <script
+    src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"
+    integrity="sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV"
+    crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+<main>
+  <h1>Gastos Bradesco</h1>
+
+  <section id="telaLogin" class="caixa oculto">
+    <form id="formLogin">
+      <input id="email" type="email" placeholder="E-mail" required>
+      <input id="senha" type="password" placeholder="Senha" required>
+      <button class="primario" type="submit">Entrar</button>
+      <div id="erroLogin" class="erro"></div>
+    </form>
+  </section>
+
+  <section id="telaDados" class="oculto">
+    <div class="barra">
+      <select id="mes"></select>
+      <div>
+        <label><input id="mostrarTestes" type="checkbox"> mostrar testes</label>
+        <button id="sair">Sair</button>
+      </div>
+    </div>
+
+    <div class="caixa numeros">
+      <div class="numero"><span>Gasto no mês</span><strong id="total">–</strong></div>
+      <div class="numero"><span>Lançamentos</span><strong id="qtd">–</strong></div>
+      <div class="numero"><span>Maior gasto</span><strong id="maior">–</strong></div>
+    </div>
+
+    <div class="caixa">
+      <h2 style="font-size:16px;margin:0 0 8px">Por estabelecimento</h2>
+      <table>
+        <thead><tr><th>Estabelecimento</th><th class="valor">Total</th></tr></thead>
+        <tbody id="porLoja"></tbody>
+      </table>
+    </div>
+
+    <div class="caixa">
+      <h2 style="font-size:16px;margin:0 0 8px">Lançamentos</h2>
+      <table>
+        <thead>
+          <tr><th>Data</th><th>Estabelecimento</th><th class="valor">Valor</th><th></th></tr>
+        </thead>
+        <tbody id="lancamentos"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+  const cfg = window.GASTOS_CONFIG;
+  const db = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
+  const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+  const dataHora = new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+  const $ = (id) => document.getElementById(id);
+
+  let registros = [];
+
+  function preencherMeses() {
+    const agora = new Date();
+    for (let i = 0; i < 24; i++) {
+      const d = new Date(agora.getFullYear(), agora.getMonth() - i, 1);
+      const opt = document.createElement("option");
+      opt.value = `${d.getFullYear()}-${d.getMonth()}`;
+      opt.textContent = d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+      $("mes").append(opt);
+    }
+  }
+
+  function intervaloDoMes() {
+    const [ano, mes] = $("mes").value.split("-").map(Number);
+    return [new Date(ano, mes, 1), new Date(ano, mes + 1, 1)];
+  }
+
+  async function carregar() {
+    const [inicio, fim] = intervaloDoMes();
+    const { data, error } = await db
+      .from("compras")
+      .select("*")
+      .gte("recebido_em", inicio.toISOString())
+      .lt("recebido_em", fim.toISOString())
+      .order("recebido_em", { ascending: false });
+    if (error) {
+      alert("Erro ao carregar: " + error.message);
+      return;
+    }
+    registros = data;
+    desenhar();
+  }
+
+  // Compras somam, estornos subtraem.
+  function sinal(r) {
+    return r.tipo === "estorno" ? -1 : 1;
+  }
+
+  function celula(texto, classe) {
+    const td = document.createElement("td");
+    td.textContent = texto;
+    if (classe) td.className = classe;
+    return td;
+  }
+
+  function desenhar() {
+    const visiveis = registros.filter(
+      (r) => $("mostrarTestes").checked || r.tipo !== "teste",
+    );
+    const contaveis = visiveis.filter((r) => r.tipo !== "teste" && r.valor != null);
+    const total = contaveis.reduce((s, r) => s + sinal(r) * Math.abs(r.valor), 0);
+    const maior = contaveis
+      .filter((r) => r.tipo !== "estorno")
+      .reduce((m, r) => Math.max(m, Number(r.valor)), 0);
+
+    $("total").textContent = moeda.format(total);
+    $("qtd").textContent = contaveis.length;
+    $("maior").textContent = moeda.format(maior);
+
+    const porLoja = new Map();
+    for (const r of contaveis) {
+      const nome = r.estabelecimento || "(não identificado)";
+      porLoja.set(nome, (porLoja.get(nome) || 0) + sinal(r) * Math.abs(r.valor));
+    }
+    const corpoLoja = $("porLoja");
+    corpoLoja.replaceChildren();
+    [...porLoja.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .forEach(([nome, soma]) => {
+        const tr = document.createElement("tr");
+        tr.append(celula(nome), celula(moeda.format(soma), "valor"));
+        corpoLoja.append(tr);
+      });
+
+    const corpo = $("lancamentos");
+    corpo.replaceChildren();
+    for (const r of visiveis) {
+      const tr = document.createElement("tr");
+      const loja = celula(r.estabelecimento || "(não identificado)");
+      const detalhe = document.createElement("div");
+      detalhe.className = "detalhe";
+      detalhe.textContent = [r.tipo, r.cartao && `final ${r.cartao}`, r.texto_original]
+        .filter(Boolean)
+        .join(" · ");
+      loja.append(detalhe);
+
+      const valor = r.valor == null
+        ? "–"
+        : moeda.format(sinal(r) * Math.abs(r.valor));
+      const tdValor = celula(valor, "valor" + (r.tipo === "estorno" ? " estorno" : ""));
+
+      const apagar = document.createElement("button");
+      apagar.className = "apagar";
+      apagar.textContent = "apagar";
+      apagar.onclick = () => remover(r.id);
+      const tdApagar = document.createElement("td");
+      tdApagar.append(apagar);
+
+      tr.append(
+        celula(dataHora.format(new Date(r.recebido_em))),
+        loja,
+        tdValor,
+        tdApagar,
+      );
+      corpo.append(tr);
+    }
+  }
+
+  async function remover(id) {
+    if (!confirm("Apagar este lançamento?")) return;
+    const { error } = await db.from("compras").delete().eq("id", id);
+    if (error) {
+      alert(error.message);
+      return;
+    }
+    carregar();
+  }
+
+  function mostrar(logado) {
+    $("telaLogin").classList.toggle("oculto", logado);
+    $("telaDados").classList.toggle("oculto", !logado);
+    if (logado) carregar();
+  }
+
+  $("formLogin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("erroLogin").textContent = "";
+    const { error } = await db.auth.signInWithPassword({
+      email: $("email").value,
+      password: $("senha").value,
+    });
+    if (error) $("erroLogin").textContent = error.message;
+  });
+
+  $("sair").onclick = () => db.auth.signOut();
+  $("mes").onchange = carregar;
+  $("mostrarTestes").onchange = desenhar;
+
+  preencherMeses();
+  db.auth.onAuthStateChange((_evento, sessao) => mostrar(!!sessao));
+</script>
+</body>
+</html>
