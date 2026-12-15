@@ -92,9 +92,20 @@ function ler() {
 function validar(f) {
   if (!f.descricao) return "Escreva uma descrição.";
   if (!f.valor || Number.isNaN(f.valor) || f.valor <= 0) return "Informe um valor maior que zero.";
-  if (editaGrupo()) return "";
+  if (editaGrupo() && !ehCartao()) return "";
   if (!f.data) return "Escolha a data.";
-  if (ehCartao() && !f.vencimento) return "Informe o vencimento da fatura.";
+  if (ehCartao()) {
+    if (!f.vencimento) return "Informe o vencimento da fatura.";
+    // Ano errado no campo de data é o engano mais comum (2026 no lugar de 2027).
+    if (f.vencimento < f.data) {
+      return "O vencimento está antes da data da compra: confira o ano.";
+    }
+    const doisMesesAtras = somarMeses(new Date(), -2);
+    if (!editando && f.vencimento < doisMesesAtras) {
+      return "O vencimento está mais de 2 meses no passado: confira o ano.";
+    }
+  }
+  if (editaGrupo()) return "";
   if (editando || tipoSelecionado() === "avulso") return "";
   const minimo = ehEmprestimo() ? 2 : 1;
   if (!Number.isInteger(f.total) || f.total < minimo) {
@@ -135,7 +146,9 @@ function atualizarResumo() {
   const f = ler();
   const resumo = $("gastoResumo");
   if (editaGrupo()) {
-    resumo.textContent = "A mudança vale para esta parcela e as seguintes.";
+    resumo.textContent = ehCartao()
+      ? "A mudança vale para esta parcela e as seguintes: cada uma vence uma fatura depois da anterior."
+      : "A mudança vale para esta parcela e as seguintes.";
     return;
   }
   if (editando || tipoSelecionado() === "avulso" || validar(f)) {
@@ -159,7 +172,8 @@ function mostrarCampos() {
   const parcelas = novo && tipo !== "avulso";
   $("camposParcelas").hidden = !parcelas;
   $("campoRecebido").hidden = !(novo && tipo === "emprestimo");
-  $("campoVencimento").hidden = !(tipo === "cartao" && !editaGrupo());
+  // Na edição de compra parcelada, o vencimento desta parcela puxa as seguintes.
+  $("campoVencimento").hidden = tipo !== "cartao";
   $("campoData").hidden = editaGrupo();
   $("tipoGasto").hidden = !!editando;
   $("rotuloValor").textContent = tipo === "avulso" ? "Valor" : "Valor da parcela";
@@ -270,6 +284,25 @@ function linhaAvulsa(f) {
   };
 }
 
+// Compra parcelada no cartão: a parcela editada vence em `venc` e cada uma
+// das seguintes, uma fatura depois. As anteriores ficam como estão.
+async function moverVencimentos(venc) {
+  const { data, error } = await db
+    .from("compras")
+    .select("id,parcela_num")
+    .eq("grupo_parcela", editando.grupo_parcela)
+    .gte("parcela_num", editando.parcela_num);
+  if (error) return { error };
+  for (const r of data) {
+    const resposta = await db
+      .from("compras")
+      .update({ vence_em: meioDia(somarMeses(venc, r.parcela_num - editando.parcela_num)) })
+      .eq("id", r.id);
+    if (resposta.error) return resposta;
+  }
+  return { error: null };
+}
+
 async function salvar(e) {
   e.preventDefault();
   const f = ler();
@@ -293,6 +326,7 @@ async function salvar(e) {
         .update({ estabelecimento: f.descricao, valor: f.valor })
         .eq("grupo_parcela", editando.grupo_parcela)
         .gte("recebido_em", editando.recebido_em);
+      if (!resposta.error && ehCartao()) resposta = await moverVencimentos(f.vencimento);
     } else {
       resposta = await db
         .from("compras")
