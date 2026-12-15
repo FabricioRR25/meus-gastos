@@ -276,6 +276,20 @@ function marcarParcela(it, cartao) {
   it.grupo = [cartao || "", normalizarNome(p.nome), p.total].join("|");
 }
 
+// Bradesco: a parcela vem só com a data original da compra, sem "n/total".
+// A data original se repete todo mês, então ela é a chave do grupo; o
+// número e o total vêm de uma fatura anterior ou de quem está importando.
+function marcarParcelaSemContagem(it, cartao, extrato) {
+  if (!it.parcela || it.parcelaNum) return;
+  it.pedeContagem = true;
+  it.nomeBase = it.historico;
+  it.grupo = [cartao || "", normalizarNome(it.historico), "c" + isoData(it.data)].join("|");
+  const meses =
+    (extrato.getFullYear() - it.data.getFullYear()) * 12 +
+    extrato.getMonth() - it.data.getMonth();
+  it.parcelaEstimada = Math.max(1, meses);
+}
+
 function classificar(historico, valor) {
   const h = historico.toUpperCase();
   if (/SALDO\s+ANTERIOR/.test(h)) return "saldo_anterior";
@@ -347,6 +361,7 @@ function interpretarFatura(texto) {
       quando: parcela ? extrato : dataCompra,
     };
     marcarParcela(it, cartao);
+    marcarParcelaSemContagem(it, cartao, extrato);
     itens.push(it);
   }
 
@@ -536,17 +551,64 @@ async function buscarParcelas(itens) {
   if (!grupos.length) return [];
   const { data, error } = await db
     .from("compras")
-    .select("id,grupo_parcela,parcela_num,valor,prevista,recebido_em")
+    .select("id,grupo_parcela,parcela_num,parcelas_total,valor,prevista,recebido_em")
     .in("grupo_parcela", grupos);
   if (error) throw error;
   return data;
+}
+
+function calcularFuturas(it) {
+  it.futuras = [];
+  if (!it.parcelaNum || !it.parcelasTotal) return;
+  for (let k = it.parcelaNum + 1; k <= it.parcelasTotal; k++) {
+    const quando = somarMeses(it.quando, k - it.parcelaNum);
+    const existe = it.doGrupo.some(
+      (r) => r.parcela_num === k && perto(r.recebido_em, quando),
+    );
+    if (!existe) it.futuras.push({ k, quando });
+  }
+}
+
+// Parcela sem "n/total" (Bradesco): deduz o número a partir de outra parcela
+// da mesma compra já gravada, contando os meses entre as duas.
+function deduzirContagem(it) {
+  let ref = null;
+  for (const r of it.doGrupo) {
+    if (!r.parcela_num || !r.parcelas_total) continue;
+    const dist = Math.abs(new Date(r.recebido_em) - it.quando);
+    if (!ref || dist < ref.dist) ref = { r, dist };
+  }
+  if (!ref) return false;
+  const meses = Math.round((it.quando - new Date(ref.r.recebido_em)) / (30.44 * DIA));
+  const n = ref.r.parcela_num + meses;
+  if (n < 1 || n > ref.r.parcelas_total) return false;
+  it.parcelaNum = n;
+  it.parcelasTotal = ref.r.parcelas_total;
+  return true;
+}
+
+// O usuário informou "parcela n de total" na prévia.
+function definirContagem(it, n, total) {
+  const valido = n >= 1 && total >= 2 && n <= total;
+  it.parcelaNum = valido ? n : undefined;
+  it.parcelasTotal = valido ? total : undefined;
+  calcularFuturas(it);
 }
 
 // Decide o que fazer com uma parcela da fatura e quais parcelas futuras
 // ainda não existem no banco.
 function conciliarParcela(it, existentes, usados, jaImportada) {
   const doGrupo = existentes.filter((r) => r.grupo_parcela === it.grupo);
+  it.doGrupo = doGrupo;
   const centavos = Math.round(Math.abs(it.valor) * 100);
+
+  if (it.pedeContagem && !deduzirContagem(it)) {
+    // Primeira vez que esta compra aparece: a prévia pergunta n e total.
+    it.futuras = [];
+    it.acao = jaImportada ? "so_futuras" : "inserir";
+    return;
+  }
+  it.pedeContagem = false;
 
   let par = null;
   for (const r of doGrupo) {
@@ -557,14 +619,7 @@ function conciliarParcela(it, existentes, usados, jaImportada) {
   }
   if (par) usados.add(par.r.id);
 
-  it.futuras = [];
-  for (let k = it.parcelaNum + 1; k <= it.parcelasTotal; k++) {
-    const quando = somarMeses(it.quando, k - it.parcelaNum);
-    const existe = doGrupo.some(
-      (r) => r.parcela_num === k && perto(r.recebido_em, quando),
-    );
-    if (!existe) it.futuras.push({ k, quando });
-  }
+  calcularFuturas(it);
 
   if (jaImportada || (par && !par.r.prevista)) {
     it.acao = it.futuras.length ? "so_futuras" : "existe";
@@ -640,15 +695,18 @@ function descreverAcao(it) {
       dataCurta.format(it.futuras[it.futuras.length - 1].quando)
     : "";
   const nDeT = it.parcelaNum ? ` ${it.parcelaNum}/${it.parcelasTotal}` : "";
+  const falta = it.pedeContagem && !it.parcelasTotal
+    ? ". Informe o total para prever as próximas"
+    : "";
   switch (it.acao) {
     case "inserir":
-      return (it.parcela ? `nova (parcela${nDeT})` : "nova") + futuras;
+      return (it.parcela ? `nova (parcela${nDeT})` : "nova") + futuras + falta;
     case "confirmar":
       return `já veio por notificação em ${dataCurta.format(new Date(it.par.recebido_em))}`;
     case "confirmar_prevista":
       return `confirma a parcela${nDeT} que estava prevista` + futuras;
     case "so_futuras":
-      return "já importada" + futuras;
+      return "já importada" + futuras + falta;
     case "existe":
       return "já importada antes";
     default:
@@ -664,6 +722,39 @@ function celula(texto, classe) {
   const td = document.createElement("td");
   td.textContent = texto;
   if (classe) td.className = classe;
+  return td;
+}
+
+function campoNumero(rotulo, valor) {
+  const campo = document.createElement("input");
+  campo.type = "number";
+  campo.min = "1";
+  campo.max = "99";
+  campo.inputMode = "numeric";
+  campo.className = "campo-parcela";
+  campo.setAttribute("aria-label", rotulo);
+  if (valor) campo.value = valor;
+  return campo;
+}
+
+// Situação de uma parcela sem "n/total": texto + "parcela [n] de [total]".
+function celulaContagem(it) {
+  const td = celula("", "detalhe");
+  const texto = document.createElement("span");
+  texto.textContent = descreverAcao(it);
+  const linha = document.createElement("span");
+  linha.className = "contagem";
+  const n = campoNumero("Número desta parcela", it.parcelaEstimada);
+  const total = campoNumero("Total de parcelas", "");
+  linha.append("parcela ", n, " de ", total);
+  const atualizar = () => {
+    definirContagem(it, Number(n.value), Number(total.value));
+    texto.textContent = descreverAcao(it);
+    atualizarBotao();
+  };
+  n.oninput = atualizar;
+  total.oninput = atualizar;
+  td.append(texto, linha);
   return td;
 }
 
@@ -709,6 +800,14 @@ function mostrarPrevia(fatura, texto) {
       "Confira os valores antes de importar.";
     resumo.className = "aviso";
   }
+  if (!csv && nPrevistas) {
+    conferencia += `\nSerão criadas ${nPrevistas} parcela(s) prevista(s) para os próximos meses.`;
+  }
+  const semContagem = fatura.itens.filter((i) => i.pedeContagem).length;
+  if (semContagem) {
+    conferencia += `\n${semContagem} parcela(s) vieram sem o número: preencha ` +
+      "“parcela X de Y” para prever as próximas. Nos meses seguintes isso é automático.";
+  }
   resumo.textContent = partes.join(", ") + ".\n" + conferencia;
 
   const corpo = $("faturaLinhas");
@@ -729,7 +828,7 @@ function mostrarPrevia(fatura, texto) {
       celula(dataCurta.format(it.data)),
       celula(it.historico),
       celula(moeda.format(it.valor), "valor"),
-      celula(descreverAcao(it), "detalhe"),
+      it.pedeContagem ? celulaContagem(it) : celula(descreverAcao(it), "detalhe"),
     );
     if (it.acao === "existe" || it.acao === "ignorar") tr.className = "apagado";
     corpo.append(tr);
@@ -738,8 +837,10 @@ function mostrarPrevia(fatura, texto) {
 }
 
 function selecionados() {
-  return [...document.querySelectorAll("#faturaLinhas input:checked")]
-    .map((c) => analise.itens[Number(c.dataset.indice)]);
+  return [...document.querySelectorAll("#faturaLinhas input[type=checkbox]:checked")]
+    .map((c) => analise.itens[Number(c.dataset.indice)])
+    // "Já importada" só vale marcar se houver parcelas futuras a criar.
+    .filter((it) => it.acao !== "so_futuras" || it.futuras.length);
 }
 
 function atualizarBotao() {
@@ -782,6 +883,7 @@ async function importar() {
       data_compra: isoData(it.data),
       parcela: it.parcela,
       confirmado_fatura: true,
+      prevista: false,
       ...camposParcela(it, it.parcelaNum),
     }));
 
@@ -815,7 +917,12 @@ async function importar() {
     if (linhas.length) {
       const { error } = await db
         .from("compras")
-        .upsert(linhas, { onConflict: "user_id,hash", ignoreDuplicates: true });
+        .upsert(linhas, {
+          onConflict: "user_id,hash",
+          ignoreDuplicates: true,
+          // Coluna ausente numa linha do lote usa o default do banco, não NULL.
+          defaultToNull: false,
+        });
       if (error) throw error;
     }
     for (const it of confirmarPrevistas) {

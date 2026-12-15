@@ -509,6 +509,49 @@
     .previa-tabela .valor { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .previa-tabela .detalhe { color: var(--grafite); }
     .previa-tabela tr.apagado td { opacity: 0.45; }
+    /* Parcela do Bradesco sem "n/total": quem importa informa. */
+    .previa-tabela .contagem { display: flex; align-items: center; gap: 4px; margin-top: 4px; white-space: nowrap; }
+    .campo-parcela {
+      width: 4.2em;
+      padding: 3px 6px;
+      border: 1px solid var(--linha);
+      border-radius: 6px;
+      background: var(--folha);
+      color: var(--tinta);
+      font: inherit;
+    }
+
+    /* Janela de gasto manual */
+    #janelaGasto { width: min(480px, calc(100vw - 24px)); }
+    .form-gasto .campo input { width: 100%; }
+    .form-gasto [hidden] { display: none; }
+    .campos-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+    .tipo-gasto { border: 0; padding: 0; margin: 0 0 16px; display: flex; gap: 8px; }
+    .tipo-gasto legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .tipo-gasto label {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border: 1px solid var(--linha);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .tipo-gasto label:has(input:checked) { border-color: var(--cobalto); background: var(--cobalto-lavado); }
+    .opcional { font-weight: 400; color: var(--grafite); }
+    .gasto-resumo { color: var(--grafite); font-size: 14px; margin: 0 0 8px; min-height: 1.4em; }
+    .acoes-lanc { display: flex; flex-wrap: wrap; gap: 8px; }
+    .botao-editar {
+      border: 1px solid var(--linha);
+      background: var(--folha);
+      color: var(--tinta);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+    }
     .janela-acoes {
       display: flex;
       flex-wrap: wrap;
@@ -586,6 +629,9 @@
         <path class="risco" d="M4 4l16 16"></path>
       </svg>
       <span class="botao-olho-texto"></span>
+    </button>
+    <button id="abrirGasto" class="botao" type="button" aria-label="Adicionar gasto">
+      <span aria-hidden="true">+</span><span class="so-largo" aria-hidden="true"> Adicionar gasto</span>
     </button>
     <button id="abrirFatura" class="botao botao-principal" type="button">
       <span>Importar<span class="so-largo"> fatura</span></span>
@@ -689,6 +735,58 @@
   </div>
 </dialog>
 
+<dialog id="janelaGasto" aria-labelledby="tituloGasto">
+  <div class="janela-cabeca">
+    <h2 id="tituloGasto">Adicionar gasto</h2>
+    <button id="fecharGasto" class="botao-texto" type="button">Fechar</button>
+  </div>
+  <div class="janela-corpo">
+    <form id="formGasto" class="form-gasto" novalidate>
+      <div class="campo">
+        <label for="gastoDescricao">Descrição</label>
+        <input id="gastoDescricao" maxlength="80" autocomplete="off" required>
+      </div>
+      <fieldset id="tipoGasto" class="tipo-gasto">
+        <legend>Tipo</legend>
+        <label><input id="tipoAvulso" type="radio" name="tipoGasto" value="avulso" checked> Gasto avulso</label>
+        <label><input id="tipoEmprestimo" type="radio" name="tipoGasto" value="emprestimo"> Empréstimo</label>
+      </fieldset>
+      <div class="campos-linha">
+        <div class="campo">
+          <label id="rotuloValor" for="gastoValor">Valor</label>
+          <input id="gastoValor" inputmode="decimal" placeholder="0,00" autocomplete="off" required>
+        </div>
+        <div id="campoData" class="campo">
+          <label id="rotuloData" for="gastoData">Data</label>
+          <input id="gastoData" type="date" required>
+        </div>
+      </div>
+      <div id="camposEmprestimo" hidden>
+        <div class="campos-linha">
+          <div class="campo">
+            <label for="gastoParcelaAtual">Parcela atual</label>
+            <input id="gastoParcelaAtual" type="number" min="1" max="480" value="1" inputmode="numeric">
+          </div>
+          <div class="campo">
+            <label for="gastoParcelas">Total de parcelas</label>
+            <input id="gastoParcelas" type="number" min="2" max="480" inputmode="numeric">
+          </div>
+        </div>
+        <div class="campo">
+          <label for="gastoRecebido">Valor recebido <span class="opcional">(opcional)</span></label>
+          <input id="gastoRecebido" inputmode="decimal" placeholder="0,00" autocomplete="off">
+        </div>
+      </div>
+      <p id="gastoResumo" class="gasto-resumo" aria-live="polite"></p>
+      <p id="gastoErro" class="erro" role="alert"></p>
+      <div class="janela-acoes">
+        <span></span>
+        <button id="gastoSalvar" class="botao botao-principal" type="submit">Salvar</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
 <script>
   const cfg = window.GASTOS_CONFIG;
   const db = supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey);
@@ -727,10 +825,14 @@
     return r.tipo === "estorno" ? -1 : 1;
   }
 
+  // Lançado para depois de hoje: parcela prevista ou empréstimo agendado.
+  const amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
+  const ehFuturo = (r) => new Date(r.recebido_em) >= amanha;
+
   function valorQueConta(r) {
     if (NAO_CONTA.includes(r.tipo) || r.valor == null) return 0;
-    // Parcela prevista para mais tarde no mês atual ainda não aconteceu.
-    if (r.prevista && new Date(r.recebido_em) > hoje && ehDoMesAtual()) return 0;
+    // No mês atual, o que vence mais tarde ainda não aconteceu.
+    if (ehDoMesAtual() && ehFuturo(r)) return 0;
     return sinal(r) * Math.abs(Number(r.valor));
   }
 
@@ -1115,6 +1217,7 @@
   const ICONES = {
     celular: "M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm4 17h2",
     papel: "M6 2h8l4 4v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm7 0v5h5M8 12h8M8 16h6",
+    lapis: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
   };
 
   function icone(nome) {
@@ -1131,6 +1234,13 @@
   }
 
   function descreverOrigem(r) {
+    if (r.origem === "manual") {
+      const agendada = ehFuturo(r) ? ", agendada" : "";
+      if (r.tipo === "emprestimo") {
+        return ["lapis", `Empréstimo, parcela ${r.parcela_num}/${r.parcelas_total}${agendada}`];
+      }
+      return ["lapis", "Lançado à mão" + agendada];
+    }
     if (r.origem === "fatura") {
       const nDeT = r.parcela_num ? ` ${r.parcela_num}/${r.parcelas_total}` : "";
       if (r.prevista) return ["papel", `Parcela${nDeT} prevista`];
@@ -1142,7 +1252,7 @@
   const NOMES_TIPO = {
     compra: "Compra", pix: "Pix", estorno: "Estorno", encargo: "Juros, IOF ou tarifa",
     pagamento: "Pagamento", transferencia: "Transferência", saque: "Saque",
-    teste: "Teste", outro: "Outro",
+    teste: "Teste", outro: "Outro", emprestimo: "Empréstimo",
   };
 
   function linhaDetalhe(dl, termo, valor) {
@@ -1156,7 +1266,7 @@
 
   function lancamento(r) {
     const det = document.createElement("details");
-    det.className = r.prevista ? "lanc prevista" : "lanc";
+    det.className = r.prevista || ehFuturo(r) ? "lanc prevista" : "lanc";
     const sum = document.createElement("summary");
 
     const nome = document.createElement("span");
@@ -1177,7 +1287,9 @@
     const meta = document.createElement("span");
     meta.className = "lanc-meta";
     const [ic, texto] = descreverOrigem(r);
-    const extra = r.tipo !== "compra" ? `. ${NOMES_TIPO[r.tipo] || r.tipo}` : "";
+    const extra = r.tipo !== "compra" && r.tipo !== "emprestimo"
+      ? `. ${NOMES_TIPO[r.tipo] || r.tipo}`
+      : "";
     meta.append(icone(ic), texto + extra);
 
     sum.append(nome, valor, meta);
@@ -1194,14 +1306,29 @@
     }
     linhaDetalhe(dl, "Tipo", NOMES_TIPO[r.tipo] || r.tipo);
     linhaDetalhe(dl, "Cartão", r.cartao && `final ${r.cartao}`);
-    linhaDetalhe(dl, "Texto original", r.texto_original);
+    linhaDetalhe(dl, r.origem === "manual" ? "Observação" : "Texto original", r.texto_original);
 
-    const apagar = document.createElement("button");
-    apagar.type = "button";
-    apagar.className = "botao-apagar";
-    apagar.textContent = "Apagar lançamento";
-    apagar.onclick = () => remover(r);
-    corpo.append(dl, apagar);
+    const acoes = document.createElement("div");
+    acoes.className = "acoes-lanc";
+    const botao = (texto, classe, acao) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = classe;
+      b.textContent = texto;
+      b.onclick = acao;
+      acoes.append(b);
+    };
+    if (r.origem === "manual") {
+      botao(r.tipo === "emprestimo" ? "Editar empréstimo" : "Editar", "botao-editar",
+        () => window.gastos.editarGasto(r));
+      if (r.tipo === "emprestimo") {
+        botao("Quitar: apagar as parcelas restantes", "botao-apagar",
+          () => window.gastos.quitarEmprestimo(r));
+      }
+    }
+    botao(r.tipo === "emprestimo" ? "Apagar só esta parcela" : "Apagar lançamento",
+      "botao-apagar", () => remover(r));
+    corpo.append(dl, acoes);
 
     det.append(sum, corpo);
     return det;
@@ -1379,5 +1506,6 @@
   window.gastos = { db, carregar, moeda };
 </script>
 <script type="module" src="fatura.js"></script>
+<script type="module" src="manual.js"></script>
 </body>
 </html>
