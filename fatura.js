@@ -31,12 +31,18 @@ function progresso(valor) {
   if (valor != null) barra.value = valor;
 }
 
+// Devolve o texto lido e o formato, porque CSV e PDF/imagem são
+// interpretados por caminhos diferentes.
 async function lerArquivo(arquivo) {
+  if (arquivo.type === "text/csv" || /\.csv$/i.test(arquivo.name)) {
+    return { formato: "csv", texto: await arquivo.text() };
+  }
   if (arquivo.type === "application/pdf" || /\.pdf$/i.test(arquivo.name)) {
-    return lerPdf(arquivo);
+    return { formato: "pdf", texto: await lerPdf(arquivo) };
   }
   const bitmap = await createImageBitmap(arquivo);
-  return ocr([paraCanvas(bitmap, bitmap.width, bitmap.height)]);
+  const texto = await ocr([paraCanvas(bitmap, bitmap.width, bitmap.height)]);
+  return { formato: "imagem", texto };
 }
 
 function paraCanvas(origem, largura, altura) {
@@ -232,9 +238,49 @@ function lerData(linha) {
   return { dia, mes, resto: inicio.slice(m[0].length).trim() };
 }
 
+// "Loja - Parcela 3/10" ou "Pix no Crédito - Fulano - 5/6".
+const reParcela = /\s*-\s*(?:Parcela\s+)?(\d{1,2})\s*\/\s*(\d{1,2})\s*$/i;
+
+function extrairParcela(historico) {
+  const m = historico.match(reParcela);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const total = Number(m[2]);
+  if (total < 2 || n < 1 || n > total) return null;
+  return { n, total, nome: historico.slice(0, m.index).trim() };
+}
+
+function normalizarNome(texto) {
+  return texto
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+function somarMeses(data, meses) {
+  const alvo = new Date(data.getFullYear(), data.getMonth() + meses, 1);
+  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  return new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(data.getDate(), ultimo));
+}
+
+// Marca o item como parcela "n de total" e calcula a chave que liga as
+// parcelas da mesma compra entre faturas diferentes.
+function marcarParcela(it, cartao) {
+  if (it.tipo !== "compra") return;
+  const p = extrairParcela(it.historico);
+  if (!p) return;
+  it.parcelaNum = p.n;
+  it.parcelasTotal = p.total;
+  it.nomeBase = p.nome;
+  it.grupo = [cartao || "", normalizarNome(p.nome), p.total].join("|");
+}
+
 function classificar(historico, valor) {
   const h = historico.toUpperCase();
   if (/SALDO\s+ANTERIOR/.test(h)) return "saldo_anterior";
+  // Dívida antiga refinanciada: o crédito e as parcelas não são gasto novo.
+  if (/PARCELAMENTO\s+DE\s+FATURA/.test(h)) return "parcelamento_fatura";
   if (valor < 0 && /PAG/.test(h)) return "pagamento_fatura";
   if (valor < 0) return "estorno";
   if (/^IOF|JUROS|ENCARGO|MULTA|ANUIDADE|TARIFA/.test(h)) return "encargo";
@@ -288,19 +334,134 @@ function interpretarFatura(texto) {
     const dataCompra = new Date(ano, data.mes - 1, data.dia);
 
     const tipo = classificar(historico, valor);
-    itens.push({
+    // Data muito anterior ao extrato numa fatura aberta = parcela.
+    const parcela = tipo === "compra" && extrato - dataCompra > 45 * DIA;
+    const it = {
       linha,
       data: dataCompra,
       historico,
       valor,
       tipo,
-      // Data muito anterior ao extrato numa fatura aberta = parcela.
-      parcela: tipo === "compra" && extrato - dataCompra > 45 * DIA,
-    });
+      parcela,
+      // Parcela antiga entra no mês do extrato, não no mês da compra.
+      quando: parcela ? extrato : dataCompra,
+    };
+    marcarParcela(it, cartao);
+    itens.push(it);
   }
 
   const soma = Math.round(itens.reduce((s, i) => s + i.valor, 0) * 100) / 100;
-  return { extrato, cartao, total, soma, itens };
+  return { formato: "pdf", extrato, cartao, total, soma, itens };
+}
+
+// ---------------------------------------------------------------------------
+// CSV exportado pelo app do Nubank: date,title,amount
+// ---------------------------------------------------------------------------
+
+function dividirCsv(linha, sep) {
+  const campos = [];
+  let atual = "";
+  let aspas = false;
+  for (let i = 0; i < linha.length; i++) {
+    const c = linha[i];
+    if (aspas) {
+      if (c !== '"') atual += c;
+      else if (linha[i + 1] === '"') atual += linha[++i];
+      else aspas = false;
+    } else if (c === '"') {
+      aspas = true;
+    } else if (c === sep) {
+      campos.push(atual);
+      atual = "";
+    } else {
+      atual += c;
+    }
+  }
+  campos.push(atual);
+  return campos.map((c) => c.trim());
+}
+
+// "80,08", "- 592,00", "1.234,56" ou "80.08".
+function valorCsv(texto) {
+  let t = texto.replace(/\s|R\$/gi, "");
+  const negativo = t.startsWith("-");
+  t = t.replace(/^[-+]/, "");
+  if (!/^[\d.,]+$/.test(t)) return null;
+  const v = t.includes(",")
+    ? Number(t.replace(/\./g, "").replace(",", "."))
+    : Number(t);
+  if (!Number.isFinite(v)) return null;
+  return negativo ? -v : v;
+}
+
+function dataCsv(texto) {
+  let m = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  return null;
+}
+
+function interpretarCsv(texto, nomeArquivo) {
+  const linhas = texto
+    .replace(/^﻿/, "")
+    .split(/\r?\n/)
+    .filter((l) => l.trim());
+  if (!linhas.length) throw new Error("O CSV está vazio.");
+
+  const cab = linhas[0];
+  const sep = cab.split(";").length > cab.split(",").length ? ";" : ",";
+  const colunas = dividirCsv(cab, sep).map((c) => c.toLowerCase());
+  const coluna = (re) => colunas.findIndex((c) => re.test(c));
+  const iData = coluna(/^(date|data)/);
+  const iTitulo = coluna(/^(title|descri|hist|estabelecimento)/);
+  const iValor = coluna(/^(amount|valor)/);
+  if (iData < 0 || iTitulo < 0 || iValor < 0) {
+    throw new Error(
+      "Não reconheci as colunas do CSV. Use o CSV exportado pelo app do " +
+        "Nubank (colunas date, title e amount).",
+    );
+  }
+
+  const itens = [];
+  for (const linha of linhas.slice(1)) {
+    const campos = dividirCsv(linha, sep);
+    const data = dataCsv(campos[iData] || "");
+    const valor = valorCsv(campos[iValor] || "");
+    const historico = (campos[iTitulo] || "").replace(/\s+/g, " ").trim();
+    if (!data || valor == null || !historico) continue;
+    const it = {
+      linha,
+      data,
+      historico,
+      valor,
+      tipo: classificar(historico, valor),
+      // O Nubank já lança cada parcela com a data do ciclo dela.
+      quando: data,
+    };
+    marcarParcela(it, null);
+    it.parcela = !!it.parcelaNum;
+    itens.push(it);
+  }
+
+  // O nome do arquivo traz o vencimento: Nubank_2027-01-06.csv.
+  const mNome = nomeArquivo.match(/(\d{4})-(\d{2})-(\d{2})/);
+  const extrato = mNome
+    ? new Date(Number(mNome[1]), Number(mNome[2]) - 1, Number(mNome[3]))
+    : itens.length
+      ? new Date(Math.max(...itens.map((i) => i.data.getTime())))
+      : new Date();
+
+  const soma = Math.round(itens.reduce((s, i) => s + i.valor, 0) * 100) / 100;
+  return {
+    formato: "csv",
+    extrato,
+    vencimentoNoNome: !!mNome,
+    cartao: null,
+    total: null,
+    soma,
+    itens,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,8 +523,60 @@ function melhorPar(item, candidatas, cartao) {
   return melhor;
 }
 
-async function analisar(texto) {
-  const fatura = interpretarFatura(texto);
+// Duas datas "do mesmo mês de parcela": tolera o ciclo da fatura variar
+// alguns dias e a 1ª parcela vir com a data da compra.
+const JANELA_PARCELA = 45 * DIA;
+
+function perto(a, b) {
+  return Math.abs(new Date(a) - new Date(b)) <= JANELA_PARCELA;
+}
+
+async function buscarParcelas(itens) {
+  const grupos = [...new Set(itens.filter((i) => i.grupo).map((i) => i.grupo))];
+  if (!grupos.length) return [];
+  const { data, error } = await db
+    .from("compras")
+    .select("id,grupo_parcela,parcela_num,valor,prevista,recebido_em")
+    .in("grupo_parcela", grupos);
+  if (error) throw error;
+  return data;
+}
+
+// Decide o que fazer com uma parcela da fatura e quais parcelas futuras
+// ainda não existem no banco.
+function conciliarParcela(it, existentes, usados, jaImportada) {
+  const doGrupo = existentes.filter((r) => r.grupo_parcela === it.grupo);
+  const centavos = Math.round(Math.abs(it.valor) * 100);
+
+  let par = null;
+  for (const r of doGrupo) {
+    if (usados.has(r.id) || r.parcela_num !== it.parcelaNum) continue;
+    if (!perto(r.recebido_em, it.quando)) continue;
+    const dif = Math.abs(Math.round(Number(r.valor) * 100) - centavos);
+    if (!par || dif < par.dif) par = { r, dif };
+  }
+  if (par) usados.add(par.r.id);
+
+  it.futuras = [];
+  for (let k = it.parcelaNum + 1; k <= it.parcelasTotal; k++) {
+    const quando = somarMeses(it.quando, k - it.parcelaNum);
+    const existe = doGrupo.some(
+      (r) => r.parcela_num === k && perto(r.recebido_em, quando),
+    );
+    if (!existe) it.futuras.push({ k, quando });
+  }
+
+  if (jaImportada || (par && !par.r.prevista)) {
+    it.acao = it.futuras.length ? "so_futuras" : "existe";
+  } else if (par) {
+    it.acao = "confirmar_prevista";
+    it.prevista = par.r;
+  } else {
+    it.acao = "inserir";
+  }
+}
+
+async function analisar(fatura) {
   await calcularHashes(fatura);
 
   const importaveis = fatura.itens.filter((i) => IMPORTAVEIS.includes(i.tipo));
@@ -396,9 +609,14 @@ async function analisar(texto) {
     candidatas = data;
   }
 
+  const existentes = await buscarParcelas(importaveis);
+  const usados = new Set();
+
   for (const it of fatura.itens) {
     if (!IMPORTAVEIS.includes(it.tipo)) {
       it.acao = "ignorar";
+    } else if (it.grupo) {
+      conciliarParcela(it, existentes, usados, ja.has(it.hash));
     } else if (ja.has(it.hash)) {
       it.acao = "existe";
     } else {
@@ -414,18 +632,30 @@ async function analisar(texto) {
 // Tela
 // ---------------------------------------------------------------------------
 
+const MARCAVEIS = ["inserir", "confirmar", "confirmar_prevista", "so_futuras"];
+
 function descreverAcao(it) {
+  const futuras = it.futuras?.length
+    ? ` + ${it.futuras.length} prevista(s) até ` +
+      dataCurta.format(it.futuras[it.futuras.length - 1].quando)
+    : "";
+  const nDeT = it.parcelaNum ? ` ${it.parcelaNum}/${it.parcelasTotal}` : "";
   switch (it.acao) {
     case "inserir":
-      return it.parcela ? "nova (parcela)" : "nova";
+      return (it.parcela ? `nova (parcela${nDeT})` : "nova") + futuras;
     case "confirmar":
       return `já veio por notificação em ${dataCurta.format(new Date(it.par.recebido_em))}`;
+    case "confirmar_prevista":
+      return `confirma a parcela${nDeT} que estava prevista` + futuras;
+    case "so_futuras":
+      return "já importada" + futuras;
     case "existe":
       return "já importada antes";
     default:
       return {
         saldo_anterior: "saldo anterior (ignorado)",
         pagamento_fatura: "pagamento da fatura (ignorado)",
+        parcelamento_fatura: "parcelamento de fatura antiga (ignorado)",
       }[it.tipo] || "ignorado";
   }
 }
@@ -443,13 +673,30 @@ function mostrarPrevia(fatura, texto) {
   $("faturaPrevia").classList.remove("oculto");
 
   const resumo = $("faturaResumo");
-  const partes = [
-    `Extrato de ${dataCurta.format(fatura.extrato)}`,
-    fatura.cartao ? `cartão final ${fatura.cartao}` : "cartão não identificado",
-    `${fatura.itens.length} linhas lidas`,
-  ];
+  const csv = fatura.formato === "csv";
+  const partes = csv
+    ? [
+        fatura.vencimentoNoNome
+          ? `CSV do Nubank, vencimento em ${dataCurta.format(fatura.extrato)}`
+          : "CSV do Nubank",
+        `${fatura.itens.length} linhas lidas`,
+      ]
+    : [
+        `Extrato de ${dataCurta.format(fatura.extrato)}`,
+        fatura.cartao ? `cartão final ${fatura.cartao}` : "cartão não identificado",
+        `${fatura.itens.length} linhas lidas`,
+      ];
+  const nPrevistas = fatura.itens.reduce((s, i) => s + (i.futuras?.length || 0), 0);
   let conferencia;
-  if (fatura.total == null) {
+  if (csv) {
+    // O CSV não traz o total, mas também não passa por OCR: não há leitura a conferir.
+    conferencia = "✅ Valores lidos direto do arquivo, sem OCR.";
+    if (nPrevistas) {
+      conferencia += ` Serão criadas ${nPrevistas} parcela(s) prevista(s) ` +
+        "para os próximos meses.";
+    }
+    resumo.className = "ok";
+  } else if (fatura.total == null) {
     conferencia = "⚠️ Não achei o total da fatura para conferir a leitura.";
     resumo.className = "aviso";
   } else if (Math.abs(fatura.total - fatura.soma) < 0.005) {
@@ -469,7 +716,7 @@ function mostrarPrevia(fatura, texto) {
   fatura.itens.forEach((it, i) => {
     const tr = document.createElement("tr");
     const tdMarca = document.createElement("td");
-    if (it.acao === "inserir" || it.acao === "confirmar") {
+    if (MARCAVEIS.includes(it.acao)) {
       const caixa = document.createElement("input");
       caixa.type = "checkbox";
       caixa.checked = true;
@@ -505,33 +752,87 @@ async function importar() {
   const itens = selecionados();
   const novos = itens.filter((i) => i.acao === "inserir");
   const confirmar = itens.filter((i) => i.acao === "confirmar");
+  const confirmarPrevistas = itens.filter((i) => i.acao === "confirmar_prevista");
   const titulo = `Fatura ${dataCurta.format(analise.extrato)}`;
   const meioDia = (d) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString();
+  const camposParcela = (it, num) =>
+    it.grupo
+      ? {
+          parcela_num: num,
+          parcelas_total: it.parcelasTotal,
+          grupo_parcela: it.grupo,
+        }
+      : {};
 
   $("faturaImportar").disabled = true;
   status("Gravando...");
   try {
-    if (novos.length) {
-      const linhas = novos.map((it) => ({
-        hash: it.hash,
-        valor: Math.abs(it.valor),
-        estabelecimento: it.historico,
-        cartao: analise.cartao,
-        tipo: it.tipo,
-        titulo,
-        texto_original: it.linha,
-        app: "fatura",
-        origem: "fatura",
-        // Parcela antiga entra no mês do extrato, não no mês da compra.
-        recebido_em: meioDia(it.parcela ? analise.extrato : it.data),
-        data_compra: isoData(it.data),
-        parcela: it.parcela,
-        confirmado_fatura: true,
-      }));
+    const linhas = novos.map((it) => ({
+      hash: it.hash,
+      valor: Math.abs(it.valor),
+      estabelecimento: it.historico,
+      cartao: analise.cartao,
+      tipo: it.tipo,
+      titulo,
+      texto_original: it.linha,
+      app: "fatura",
+      origem: "fatura",
+      recebido_em: meioDia(it.quando),
+      data_compra: isoData(it.data),
+      parcela: it.parcela,
+      confirmado_fatura: true,
+      ...camposParcela(it, it.parcelaNum),
+    }));
+
+    // Parcelas futuras: entram já no mês em que vão cair, marcadas como
+    // previstas até a fatura daquele mês confirmar.
+    let nPrevistas = 0;
+    for (const it of itens) {
+      for (const f of it.futuras || []) {
+        nPrevistas++;
+        linhas.push({
+          hash: await sha256(
+            ["prevista", it.grupo, f.k, isoData(f.quando).slice(0, 7)].join("|"),
+          ),
+          valor: Math.abs(it.valor),
+          estabelecimento: `${it.nomeBase} - Parcela ${f.k}/${it.parcelasTotal}`,
+          cartao: analise.cartao,
+          tipo: "compra",
+          titulo,
+          texto_original: `Prevista a partir da parcela ${it.parcelaNum}: ${it.linha}`,
+          app: "fatura",
+          origem: "fatura",
+          recebido_em: meioDia(f.quando),
+          parcela: true,
+          confirmado_fatura: false,
+          prevista: true,
+          ...camposParcela(it, f.k),
+        });
+      }
+    }
+
+    if (linhas.length) {
       const { error } = await db
         .from("compras")
         .upsert(linhas, { onConflict: "user_id,hash", ignoreDuplicates: true });
+      if (error) throw error;
+    }
+    for (const it of confirmarPrevistas) {
+      const { error } = await db
+        .from("compras")
+        .update({
+          prevista: false,
+          confirmado_fatura: true,
+          hash_fatura: it.hash,
+          valor: Math.abs(it.valor),
+          estabelecimento: it.historico,
+          texto_original: it.linha,
+          recebido_em: meioDia(it.quando),
+          data_compra: isoData(it.data),
+          titulo,
+        })
+        .eq("id", it.prevista.id);
       if (error) throw error;
     }
     for (const it of confirmar) {
@@ -546,10 +847,13 @@ async function importar() {
         .eq("id", it.par.id);
       if (error) throw error;
     }
-    status(
-      `Pronto: ${novos.length} novo(s) e ${confirmar.length} ` +
-        "notificação(ões) confirmada(s).",
-    );
+    const partes = [`${novos.length} novo(s)`];
+    if (confirmar.length) partes.push(`${confirmar.length} notificação(ões) confirmada(s)`);
+    if (confirmarPrevistas.length) {
+      partes.push(`${confirmarPrevistas.length} parcela(s) prevista(s) confirmada(s)`);
+    }
+    if (nPrevistas) partes.push(`${nPrevistas} parcela(s) futura(s) prevista(s)`);
+    status(`Pronto: ${partes.join(", ")}.`);
     $("faturaPrevia").classList.add("oculto");
     analise = null;
     carregar();
@@ -564,9 +868,11 @@ $("faturaArquivo").addEventListener("change", async (e) => {
   if (!arquivo) return;
   $("faturaPrevia").classList.add("oculto");
   try {
-    const texto = await lerArquivo(arquivo);
+    const { formato, texto } = await lerArquivo(arquivo);
     status("Conferindo com o que já está no banco...");
-    const fatura = await analisar(texto);
+    const fatura = await analisar(
+      formato === "csv" ? interpretarCsv(texto, arquivo.name) : interpretarFatura(texto),
+    );
     mostrarPrevia(fatura, texto);
     status(fatura.itens.length ? "" : "Não encontrei lançamentos no arquivo.");
   } catch (erro) {
