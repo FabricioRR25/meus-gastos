@@ -491,6 +491,44 @@
       border-radius: 8px;
       background: var(--papel);
     }
+    .campo-vencimento {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 10px;
+      margin: 0 0 16px;
+    }
+    .campo-vencimento label { font-weight: 600; }
+    .campo-vencimento input {
+      padding: 5px 8px;
+      border: 1px solid var(--linha);
+      border-radius: 6px;
+      background: var(--folha);
+      color: var(--tinta);
+      font: inherit;
+    }
+    /* Mês da compra x mês do pagamento */
+    .modo {
+      display: inline-flex;
+      gap: 2px;
+      padding: 2px;
+      margin-bottom: 12px;
+      border: 1px solid var(--linha);
+      border-radius: 999px;
+    }
+    .modo button {
+      padding: 4px 12px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--grafite);
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .modo button[aria-pressed="true"] { background: var(--cobalto); color: var(--folha); }
+    .modo button:focus-visible { outline: 2px solid var(--cobalto); outline-offset: 2px; }
+    .campo-vencimento .dica-campo { flex-basis: 100%; color: var(--grafite); font-size: 14px; }
     #faturaResumo.ok { box-shadow: inset 3px 0 0 var(--bom); }
     #faturaResumo.aviso { box-shadow: inset 3px 0 0 var(--ruim); }
     .previa-tabela { max-height: 46vh; overflow: auto; border: 1px solid var(--linha); border-radius: 8px; }
@@ -641,6 +679,10 @@
 
   <main id="painel" class="painel">
     <section class="heroi" aria-labelledby="rotuloTotal">
+      <div class="modo" role="group" aria-label="Contar os gastos pelo">
+        <button id="modoCompra" type="button" aria-pressed="true">Mês da compra</button>
+        <button id="modoPagamento" type="button" aria-pressed="false">Mês do pagamento</button>
+      </div>
       <p id="rotuloTotal"></p>
       <p id="total" class="total"></p>
       <p id="comparacao" class="comparacao"></p>
@@ -710,6 +752,11 @@
 
     <div id="faturaPrevia" class="oculto">
       <div id="faturaResumo"></div>
+      <div class="campo-vencimento">
+        <label for="faturaVencimento">Vencimento desta fatura</label>
+        <input id="faturaVencimento" type="date" aria-describedby="faturaVencimentoDica">
+        <span id="faturaVencimentoDica" class="dica-campo"></span>
+      </div>
       <div class="previa-tabela">
         <table>
           <thead>
@@ -825,9 +872,16 @@
     return r.tipo === "estorno" ? -1 : 1;
   }
 
-  // Lançado para depois de hoje: parcela prevista ou empréstimo agendado.
+  // Mês da compra (recebido_em) ou mês do pagamento (pago_em: o vencimento
+  // da fatura quando existe, senão a própria data). Lembrado no aparelho.
+  let porPagamento = localStorage.getItem("gastos.porPagamento") === "1";
+  const campoData = () => (porPagamento ? "pago_em" : "recebido_em");
+  const dataDe = (r) => new Date(r[campoData()] ?? r.recebido_em);
+
+  // Lançado para depois de hoje: parcela prevista, empréstimo agendado ou,
+  // no modo por pagamento, fatura que ainda vai vencer.
   const amanha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1);
-  const ehFuturo = (r) => new Date(r.recebido_em) >= amanha;
+  const ehFuturo = (r) => dataDe(r) >= amanha;
 
   function valorQueConta(r) {
     if (NAO_CONTA.includes(r.tipo) || r.valor == null) return 0;
@@ -845,26 +899,30 @@
     const anterior = new Date(mesSel.getFullYear(), mesSel.getMonth() - 1, 1);
     const fim = new Date(mesSel.getFullYear(), mesSel.getMonth() + 1, 1);
     $("painel").classList.add("carregando");
+    const campo = campoData();
     const { data, error } = await db
       .from("compras")
       .select("*")
-      .gte("recebido_em", anterior.toISOString())
-      .lt("recebido_em", fim.toISOString())
-      .order("recebido_em", { ascending: false });
+      .gte(campo, anterior.toISOString())
+      .lt(campo, fim.toISOString())
+      .order(campo, { ascending: false });
     $("painel").classList.remove("carregando");
     if (error) {
-      alert("Não foi possível carregar os gastos: " + error.message);
+      const faltaColuna = porPagamento && /pago_em/.test(error.message);
+      alert(faltaColuna
+        ? "O modo por pagamento precisa do supabase/vencimento.sql: rode-o no Supabase."
+        : "Não foi possível carregar os gastos: " + error.message);
       return;
     }
-    doMes = data.filter((r) => new Date(r.recebido_em) >= mesSel);
-    doAnterior = data.filter((r) => new Date(r.recebido_em) < mesSel);
+    doMes = data.filter((r) => dataDe(r) >= mesSel);
+    doAnterior = data.filter((r) => dataDe(r) < mesSel);
     desenhar();
   }
 
   function acumulado(lista, dias) {
     const porDia = new Array(dias).fill(0);
     for (const r of lista) {
-      const dia = new Date(r.recebido_em).getDate();
+      const dia = dataDe(r).getDate();
       if (dia <= dias) porDia[dia - 1] += valorQueConta(r);
     }
     let soma = 0;
@@ -911,9 +969,13 @@
       new Date(mesSel.getFullYear(), mesSel.getMonth() - 1, 1),
     );
 
-    $("rotuloTotal").textContent = ehDoMesAtual()
-      ? `${maiuscula(mesAtual)} até agora`
-      : `Total de ${nomeMesLongo(mesSel)}`;
+    $("rotuloTotal").textContent = porPagamento
+      ? ehDoMesAtual()
+        ? `Pago em ${mesAtual} até agora`
+        : `A pagar em ${nomeMesLongo(mesSel)}`
+      : ehDoMesAtual()
+        ? `${maiuscula(mesAtual)} até agora`
+        : `Total de ${nomeMesLongo(mesSel)}`;
     desenharTotal(total);
 
     // Comparação com o mês anterior até o mesmo dia.
@@ -1304,6 +1366,10 @@
       const [a, mm, d] = r.data_compra.split("-");
       linhaDetalhe(dl, "Data da compra", `${d}/${mm}/${a}`);
     }
+    if (r.vence_em) {
+      linhaDetalhe(dl, "Vencimento da fatura",
+        new Date(r.vence_em).toLocaleDateString("pt-BR"));
+    }
     linhaDetalhe(dl, "Tipo", NOMES_TIPO[r.tipo] || r.tipo);
     linhaDetalhe(dl, "Cartão", r.cartao && `final ${r.cartao}`);
     linhaDetalhe(dl, r.origem === "manual" ? "Observação" : "Texto original", r.texto_original);
@@ -1359,7 +1425,7 @@
 
     const grupos = new Map();
     for (const r of visiveis) {
-      const d = new Date(r.recebido_em);
+      const d = dataDe(r);
       const chave = d.toDateString();
       if (!grupos.has(chave)) grupos.set(chave, { data: d, itens: [] });
       grupos.get(chave).itens.push(r);
@@ -1451,6 +1517,23 @@
     if (doMes.length || doAnterior.length) desenhar();
   };
   desenharBotaoOlho();
+
+  function desenharModo() {
+    $("modoCompra").setAttribute("aria-pressed", String(!porPagamento));
+    $("modoPagamento").setAttribute("aria-pressed", String(porPagamento));
+  }
+
+  function mudarModo(pagamento) {
+    if (pagamento === porPagamento) return;
+    porPagamento = pagamento;
+    localStorage.setItem("gastos.porPagamento", porPagamento ? "1" : "0");
+    desenharModo();
+    carregar();
+  }
+
+  $("modoCompra").onclick = () => mudarModo(false);
+  $("modoPagamento").onclick = () => mudarModo(true);
+  desenharModo();
 
   $("sair").onclick = () => db.auth.signOut();
   $("mesAnterior").onclick = () => mudarMes(-1);

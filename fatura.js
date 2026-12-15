@@ -365,8 +365,14 @@ function interpretarFatura(texto) {
     itens.push(it);
   }
 
+  // A fatura fechada traz o vencimento; o extrato "em aberto" do app não.
+  const mVenc = texto.match(/vencimento:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const vencimento = mVenc
+    ? new Date(Number(mVenc[3]), Number(mVenc[2]) - 1, Number(mVenc[1]))
+    : null;
+
   const soma = Math.round(itens.reduce((s, i) => s + i.valor, 0) * 100) / 100;
-  return { formato: "pdf", extrato, cartao, total, soma, itens };
+  return { formato: "pdf", extrato, vencimento, cartao, total, soma, itens };
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +477,7 @@ function interpretarCsv(texto, nomeArquivo) {
   return {
     formato: "csv",
     extrato,
+    vencimento: mNome ? extrato : null,
     vencimentoNoNome: !!mNome,
     cartao: null,
     total: null,
@@ -499,6 +506,45 @@ function isoData(d) {
 
 function meiaNoite(d) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+function meioDia(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString();
+}
+
+// ---------------------------------------------------------------------------
+// Vencimento: define o mês do pagamento de cada lançamento da fatura
+// ---------------------------------------------------------------------------
+
+// O dia do vencimento fica salvo por cartão, para sugerir na próxima fatura.
+function chaveVencimento(fatura) {
+  return `gastos.diaVencimento.${fatura.cartao || fatura.formato}`;
+}
+
+// Sem vencimento no arquivo: próximo dia salvo depois da data do extrato.
+function sugerirVencimento(fatura) {
+  if (fatura.vencimento) return;
+  const dia = Number(localStorage.getItem(chaveVencimento(fatura)));
+  if (!dia) return;
+  const e = fatura.extrato;
+  let d = new Date(e.getFullYear(), e.getMonth(), 1);
+  if (dia <= e.getDate()) d = somarMeses(d, 1);
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  fatura.vencimento = new Date(d.getFullYear(), d.getMonth(), Math.min(dia, ultimo));
+  fatura.vencimentoSugerido = true;
+}
+
+// Parcela k vence (k - n) meses depois da parcela n desta fatura.
+function vencimentoDaParcela(venc, it, k) {
+  return meioDia(somarMeses(venc, k - it.parcelaNum));
+}
+
+// Parcelas previstas já gravadas por importações anteriores, sem vencimento.
+function previstasSemVencimento(it) {
+  if (!it.parcelaNum) return [];
+  return (it.doGrupo || []).filter(
+    (r) => r.prevista && !r.vence_em && r.parcela_num > it.parcelaNum,
+  );
 }
 
 async function calcularHashes(fatura) {
@@ -551,7 +597,7 @@ async function buscarParcelas(itens) {
   if (!grupos.length) return [];
   const { data, error } = await db
     .from("compras")
-    .select("id,grupo_parcela,parcela_num,parcelas_total,valor,prevista,recebido_em")
+    .select("id,grupo_parcela,parcela_num,parcelas_total,valor,prevista,recebido_em,vence_em")
     .in("grupo_parcela", grupos);
   if (error) throw error;
   return data;
@@ -636,16 +682,22 @@ async function analisar(fatura) {
 
   const importaveis = fatura.itens.filter((i) => IMPORTAVEIS.includes(i.tipo));
   const ja = new Set();
+  // Já gravados antes de existir o vencimento: a reimportação completa.
+  const semVencimento = new Set();
   if (importaveis.length) {
     const lista = importaveis.map((i) => i.hash).join(",");
     const { data, error } = await db
       .from("compras")
-      .select("hash,hash_fatura")
+      .select("hash,hash_fatura,vence_em")
       .or(`hash.in.(${lista}),hash_fatura.in.(${lista})`);
     if (error) throw error;
     for (const r of data) {
       ja.add(r.hash);
       if (r.hash_fatura) ja.add(r.hash_fatura);
+      if (!r.vence_em) {
+        semVencimento.add(r.hash);
+        if (r.hash_fatura) semVencimento.add(r.hash_fatura);
+      }
     }
   }
 
@@ -679,7 +731,11 @@ async function analisar(fatura) {
       if (it.par) candidatas.splice(candidatas.indexOf(it.par), 1);
       it.acao = it.par ? "confirmar" : "inserir";
     }
+    it.semVencimento =
+      semVencimento.has(it.hash) || previstasSemVencimento(it).length > 0;
+    if (it.acao === "existe" && it.semVencimento) it.acao = "vencimento";
   }
+  sugerirVencimento(fatura);
   return fatura;
 }
 
@@ -687,7 +743,7 @@ async function analisar(fatura) {
 // Tela
 // ---------------------------------------------------------------------------
 
-const MARCAVEIS = ["inserir", "confirmar", "confirmar_prevista", "so_futuras"];
+const MARCAVEIS = ["inserir", "confirmar", "confirmar_prevista", "so_futuras", "vencimento"];
 
 function descreverAcao(it) {
   const futuras = it.futuras?.length
@@ -709,6 +765,8 @@ function descreverAcao(it) {
       return "já importada" + futuras + falta;
     case "existe":
       return "já importada antes";
+    case "vencimento":
+      return "já importada, sem vencimento: grava o vencimento";
     default:
       return {
         saldo_anterior: "saldo anterior (ignorado)",
@@ -809,6 +867,7 @@ function mostrarPrevia(fatura, texto) {
       "“parcela X de Y” para prever as próximas. Nos meses seguintes isso é automático.";
   }
   resumo.textContent = partes.join(", ") + ".\n" + conferencia;
+  mostrarVencimento(fatura);
 
   const corpo = $("faturaLinhas");
   corpo.replaceChildren();
@@ -836,11 +895,44 @@ function mostrarPrevia(fatura, texto) {
   atualizarBotao();
 }
 
+function lerDataCampo(valor) {
+  const m = valor.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+
+function mostrarVencimento(fatura) {
+  const campo = $("faturaVencimento");
+  campo.value = fatura.vencimento ? isoData(fatura.vencimento) : "";
+  const dica = () => {
+    $("faturaVencimentoDica").textContent = !analise.vencimento
+      ? "Sem o vencimento, no modo “por pagamento” estas compras contam na data em que foram feitas."
+      : fatura.vencimentoNoNome && campo.value === isoData(fatura.extrato)
+        ? "Lido do nome do arquivo."
+        : fatura.vencimentoSugerido
+          ? "Sugerido pelo vencimento da última fatura deste cartão: confira."
+          : "O dia fica salvo para sugerir nas próximas faturas deste cartão.";
+  };
+  campo.oninput = () => {
+    analise.vencimento = lerDataCampo(campo.value);
+    analise.vencimentoSugerido = false;
+    dica();
+    atualizarBotao();
+  };
+  dica();
+}
+
 function selecionados() {
+  const comVencimento = !!analise.vencimento;
   return [...document.querySelectorAll("#faturaLinhas input[type=checkbox]:checked")]
     .map((c) => analise.itens[Number(c.dataset.indice)])
-    // "Já importada" só vale marcar se houver parcelas futuras a criar.
-    .filter((it) => it.acao !== "so_futuras" || it.futuras.length);
+    // "Já importada" só vale marcar se houver parcelas futuras a criar
+    // ou vencimento a gravar.
+    .filter((it) => {
+      const gravaVencimento = it.semVencimento && comVencimento;
+      if (it.acao === "vencimento") return gravaVencimento;
+      if (it.acao === "so_futuras") return it.futuras.length || gravaVencimento;
+      return true;
+    });
 }
 
 function atualizarBotao() {
@@ -855,8 +947,11 @@ async function importar() {
   const confirmar = itens.filter((i) => i.acao === "confirmar");
   const confirmarPrevistas = itens.filter((i) => i.acao === "confirmar_prevista");
   const titulo = `Fatura ${dataCurta.format(analise.extrato)}`;
-  const meioDia = (d) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString();
+  const venc = analise.vencimento;
+  const venceEm = venc ? meioDia(venc) : null;
+  // Só grava vence_em quando há vencimento: não apaga um que já exista.
+  const comVencimento = (campos, valor = venceEm) =>
+    valor ? { ...campos, vence_em: valor } : campos;
   const camposParcela = (it, num) =>
     it.grupo
       ? {
@@ -884,6 +979,7 @@ async function importar() {
       parcela: it.parcela,
       confirmado_fatura: true,
       prevista: false,
+      vence_em: venceEm,
       ...camposParcela(it, it.parcelaNum),
     }));
 
@@ -909,6 +1005,7 @@ async function importar() {
           parcela: true,
           confirmado_fatura: false,
           prevista: true,
+          vence_em: venc ? vencimentoDaParcela(venc, it, f.k) : null,
           ...camposParcela(it, f.k),
         });
       }
@@ -928,7 +1025,7 @@ async function importar() {
     for (const it of confirmarPrevistas) {
       const { error } = await db
         .from("compras")
-        .update({
+        .update(comVencimento({
           prevista: false,
           confirmado_fatura: true,
           hash_fatura: it.hash,
@@ -938,23 +1035,53 @@ async function importar() {
           recebido_em: meioDia(it.quando),
           data_compra: isoData(it.data),
           titulo,
-        })
+        }))
         .eq("id", it.prevista.id);
       if (error) throw error;
     }
     for (const it of confirmar) {
       const { error } = await db
         .from("compras")
-        .update({
+        .update(comVencimento({
           confirmado_fatura: true,
           hash_fatura: it.hash,
           data_compra: isoData(it.data),
           estabelecimento: it.historico,
-        })
+        }))
         .eq("id", it.par.id);
       if (error) throw error;
     }
+
+    // Importados antes de existir o vencimento: completa agora.
+    let nVencimentos = 0;
+    if (venc) {
+      const hashes = itens.filter((i) => i.semVencimento).map((i) => i.hash);
+      if (hashes.length) {
+        const lista = hashes.join(",");
+        const { data, error } = await db
+          .from("compras")
+          .update({ vence_em: venceEm })
+          .or(`hash.in.(${lista}),hash_fatura.in.(${lista})`)
+          .is("vence_em", null)
+          .select("id");
+        if (error) throw error;
+        nVencimentos += data.length;
+      }
+      for (const it of itens) {
+        for (const r of previstasSemVencimento(it)) {
+          const { error } = await db
+            .from("compras")
+            .update({ vence_em: vencimentoDaParcela(venc, it, r.parcela_num) })
+            .eq("id", r.id);
+          if (error) throw error;
+          nVencimentos++;
+        }
+      }
+      localStorage.setItem(chaveVencimento(analise), String(venc.getDate()));
+    }
+
     const partes = [`${novos.length} novo(s)`];
+    if (nVencimentos) partes.push(`${nVencimentos} com o vencimento gravado`);
     if (confirmar.length) partes.push(`${confirmar.length} notificação(ões) confirmada(s)`);
     if (confirmarPrevistas.length) {
       partes.push(`${confirmarPrevistas.length} parcela(s) prevista(s) confirmada(s)`);
