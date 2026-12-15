@@ -211,6 +211,19 @@ async function ocr(canvases) {
 
 const reDinheiro = /(-?)\s?(\d+(?:\.\d{3})*,\d{2})(?!\d)/g;
 
+// A última coluna é o valor em R$, sempre com centavos. O OCR às vezes
+// perde a vírgula ("R$ 5345") ou a troca por ponto ("R$ 53.45"): nesses
+// casos a vírgula só pode estar antes dos dois últimos dígitos.
+function corrigirValorFinal(resto) {
+  const m = resto.match(/(R\$\s*-?\s*)([\d.]+)\s*$/);
+  if (!m) return { texto: resto, corrigido: false };
+  let numero = null;
+  if (/^\d+\.\d{2}$/.test(m[2])) numero = m[2].replace(".", ",");
+  else if (/^\d{3,}$/.test(m[2])) numero = `${m[2].slice(0, -2)},${m[2].slice(-2)}`;
+  if (!numero) return { texto: resto, corrigido: false };
+  return { texto: resto.slice(0, m.index) + m[1] + numero, corrigido: true };
+}
+
 function paraNumero(sinal, texto) {
   const v = Number(texto.replace(/\./g, "").replace(",", "."));
   return sinal ? -v : v;
@@ -322,11 +335,13 @@ function interpretarFatura(texto) {
   const itens = [];
   for (const linha of linhas) {
     if (/total\s+para/i.test(linha)) {
-      total = ultimoValor(linha);
+      total = ultimoValor(corrigirValorFinal(linha).texto);
       continue;
     }
     const data = lerData(linha);
     if (!data) continue;
+    const ajuste = corrigirValorFinal(data.resto);
+    data.resto = ajuste.texto;
     const valores = [...data.resto.matchAll(reDinheiro)];
     if (!valores.length) continue;
     const ultimo = valores[valores.length - 1];
@@ -359,6 +374,7 @@ function interpretarFatura(texto) {
       parcela,
       // Parcela antiga entra no mês do extrato, não no mês da compra.
       quando: parcela ? extrato : dataCompra,
+      valorCorrigido: ajuste.corrigido,
     };
     marcarParcela(it, cartao);
     marcarParcelaSemContagem(it, cartao, extrato);
@@ -861,6 +877,11 @@ function mostrarPrevia(fatura, texto) {
   if (!csv && nPrevistas) {
     conferencia += `\nSerão criadas ${nPrevistas} parcela(s) prevista(s) para os próximos meses.`;
   }
+  const corrigidos = fatura.itens.filter((i) => i.valorCorrigido).length;
+  if (corrigidos) {
+    conferencia += `\n${corrigidos} valor(es) vieram sem a vírgula na leitura e foram ` +
+      "corrigidos (marcados com “confira”).";
+  }
   const semContagem = fatura.itens.filter((i) => i.pedeContagem).length;
   if (semContagem) {
     conferencia += `\n${semContagem} parcela(s) vieram sem o número: preencha ` +
@@ -886,7 +907,7 @@ function mostrarPrevia(fatura, texto) {
       tdMarca,
       celula(dataCurta.format(it.data)),
       celula(it.historico),
-      celula(moeda.format(it.valor), "valor"),
+      celula(moeda.format(it.valor) + (it.valorCorrigido ? " (confira)" : ""), "valor"),
       it.pedeContagem ? celulaContagem(it) : celula(descreverAcao(it), "detalhe"),
     );
     if (it.acao === "existe" || it.acao === "ignorar") tr.className = "apagado";
