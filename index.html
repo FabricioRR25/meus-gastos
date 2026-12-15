@@ -572,10 +572,12 @@
     .form-gasto .campo input { width: 100%; }
     .form-gasto [hidden] { display: none; }
     .campos-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-    .tipo-gasto { border: 0; padding: 0; margin: 0 0 16px; display: flex; gap: 8px; }
+    .tipo-gasto { border: 0; padding: 0; margin: 0 0 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+    #dicaVencimento { font-size: 13px; }
     .tipo-gasto legend { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
     .tipo-gasto label {
-      flex: 1;
+      flex: 1 1 auto;
+      white-space: nowrap;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -835,6 +837,7 @@
       <fieldset id="tipoGasto" class="tipo-gasto">
         <legend>Tipo</legend>
         <label><input id="tipoAvulso" type="radio" name="tipoGasto" value="avulso" checked> Gasto avulso</label>
+        <label><input id="tipoCartao" type="radio" name="tipoGasto" value="cartao"> Compra no cartão</label>
         <label><input id="tipoEmprestimo" type="radio" name="tipoGasto" value="emprestimo"> Empréstimo</label>
       </fieldset>
       <div class="campos-linha">
@@ -847,21 +850,26 @@
           <input id="gastoData" type="date" required>
         </div>
       </div>
-      <div id="camposEmprestimo" hidden>
-        <div class="campos-linha">
-          <div class="campo">
-            <label for="gastoParcelaAtual">Parcela atual</label>
-            <input id="gastoParcelaAtual" type="number" min="1" max="480" value="1" inputmode="numeric">
-          </div>
-          <div class="campo">
-            <label for="gastoParcelas">Total de parcelas</label>
-            <input id="gastoParcelas" type="number" min="2" max="480" inputmode="numeric">
-          </div>
+      <div id="camposParcelas" class="campos-linha" hidden>
+        <div class="campo">
+          <label for="gastoParcelaAtual">Parcela atual</label>
+          <input id="gastoParcelaAtual" type="number" min="1" max="480" value="1" inputmode="numeric">
         </div>
         <div class="campo">
-          <label for="gastoRecebido">Valor recebido <span class="opcional">(opcional)</span></label>
-          <input id="gastoRecebido" inputmode="decimal" placeholder="0,00" autocomplete="off">
+          <label for="gastoParcelas">Total de parcelas</label>
+          <input id="gastoParcelas" type="number" min="1" max="480" inputmode="numeric">
         </div>
+      </div>
+      <div id="campoVencimento" class="campo" hidden>
+        <label for="gastoVencimento">Vencimento da fatura desta parcela</label>
+        <input id="gastoVencimento" type="date" aria-describedby="dicaVencimento">
+        <span id="dicaVencimento" class="opcional">
+          A mesma data da fatura em que ela é cobrada. As próximas parcelas vencem um mês depois cada.
+        </span>
+      </div>
+      <div id="campoRecebido" class="campo" hidden>
+        <label for="gastoRecebido">Valor recebido <span class="opcional">(opcional)</span></label>
+        <input id="gastoRecebido" inputmode="decimal" placeholder="0,00" autocomplete="off">
       </div>
       <p id="gastoResumo" class="gasto-resumo" aria-live="polite"></p>
       <p id="gastoErro" class="erro" role="alert"></p>
@@ -1346,6 +1354,11 @@
       if (r.tipo === "emprestimo") {
         return ["lapis", `Empréstimo, parcela ${r.parcela_num}/${r.parcelas_total}${agendada}`];
       }
+      // Compra no cartão lançada à mão: tem o vencimento da fatura.
+      if (r.vence_em) {
+        const parcela = r.parcela_num ? `, parcela ${r.parcela_num}/${r.parcelas_total}` : "";
+        return ["lapis", `Cartão, lançado à mão${parcela}${r.prevista ? ", prevista" : ""}`];
+      }
       return ["lapis", "Lançado à mão" + agendada];
     }
     if (r.origem === "fatura") {
@@ -1435,9 +1448,12 @@
       if (r.tipo === "emprestimo") {
         botao("Quitar: apagar as parcelas restantes", "botao-apagar",
           () => window.gastos.quitarEmprestimo(r));
+      } else if (r.grupo_parcela) {
+        botao("Apagar a compra (todas as parcelas)", "botao-apagar",
+          () => window.gastos.apagarCompra(r));
       }
     }
-    botao(r.tipo === "emprestimo" ? "Apagar só esta parcela" : "Apagar lançamento",
+    botao(r.grupo_parcela ? "Apagar só esta parcela" : "Apagar lançamento",
       "botao-apagar", () => remover(r));
     corpo.append(dl, acoes);
 

@@ -1,6 +1,7 @@
-// Gastos lançados à mão: avulsos ou empréstimos (parcelas mensais que não
-// aparecem em notificação nem em fatura). As parcelas do empréstimo ficam
-// agendadas e passam a contar no total quando a data chega.
+// Gastos lançados à mão: avulsos, compras no cartão (à vista ou parceladas,
+// que não vieram na fatura importada) ou empréstimos (parcelas mensais que
+// não aparecem em notificação nem em fatura). As parcelas futuras ficam
+// previstas e passam a contar no total quando a data chega.
 
 const { db, carregar, moeda } = window.gastos;
 const $ = (id) => document.getElementById(id);
@@ -57,14 +58,30 @@ function fimDeHoje() {
 // Formulário
 // ---------------------------------------------------------------------------
 
-const ehEmprestimo = () =>
-  editando ? editando.tipo === "emprestimo" : $("tipoEmprestimo").checked;
+// "avulso", "cartao" ou "emprestimo". Uma compra no cartão é a lançada à
+// mão que tem o vencimento da fatura.
+function tipoDe(r) {
+  if (r.tipo === "emprestimo") return "emprestimo";
+  return r.vence_em ? "cartao" : "avulso";
+}
+
+function tipoSelecionado() {
+  if (editando) return tipoDe(editando);
+  if ($("tipoEmprestimo").checked) return "emprestimo";
+  return $("tipoCartao").checked ? "cartao" : "avulso";
+}
+
+const ehEmprestimo = () => tipoSelecionado() === "emprestimo";
+const ehCartao = () => tipoSelecionado() === "cartao";
+// Na edição, empréstimo e compra parcelada mudam a parcela e as seguintes.
+const editaGrupo = () => !!editando && !!editando.grupo_parcela;
 
 function ler() {
   return {
     descricao: $("gastoDescricao").value.trim(),
     valor: lerValor($("gastoValor").value),
     data: lerData($("gastoData").value),
+    vencimento: lerData($("gastoVencimento").value),
     atual: Number($("gastoParcelaAtual").value),
     total: Number($("gastoParcelas").value),
     recebido: lerValor($("gastoRecebido").value),
@@ -75,10 +92,16 @@ function ler() {
 function validar(f) {
   if (!f.descricao) return "Escreva uma descrição.";
   if (!f.valor || Number.isNaN(f.valor) || f.valor <= 0) return "Informe um valor maior que zero.";
-  if (editando && ehEmprestimo()) return "";
+  if (editaGrupo()) return "";
   if (!f.data) return "Escolha a data.";
-  if (!ehEmprestimo()) return "";
-  if (!Number.isInteger(f.total) || f.total < 2) return "O empréstimo precisa de pelo menos 2 parcelas.";
+  if (ehCartao() && !f.vencimento) return "Informe o vencimento da fatura.";
+  if (editando || tipoSelecionado() === "avulso") return "";
+  const minimo = ehEmprestimo() ? 2 : 1;
+  if (!Number.isInteger(f.total) || f.total < minimo) {
+    return ehEmprestimo()
+      ? "O empréstimo precisa de pelo menos 2 parcelas."
+      : "Informe o total de parcelas (1 para compra à vista).";
+  }
   if (!Number.isInteger(f.atual) || f.atual < 1 || f.atual > f.total) {
     return `A parcela atual precisa estar entre 1 e ${f.total}.`;
   }
@@ -97,13 +120,30 @@ function descreverEmprestimo(f) {
   return texto;
 }
 
+const dataCurta = new Intl.DateTimeFormat("pt-BR");
+
+function descreverCartao(f) {
+  const n = f.total - f.atual + 1;
+  if (f.total === 1) return `Compra à vista, na fatura que vence em ${dataCurta.format(f.vencimento)}.`;
+  const ultima = somarMeses(f.vencimento, f.total - f.atual);
+  return `Serão lançadas ${n} parcela(s) de ${moeda.format(f.valor)} (${f.atual}/${f.total} ` +
+    `a ${f.total}/${f.total}), nas faturas de ${mesAno.format(f.vencimento)} a ` +
+    `${mesAno.format(ultima)}: ${moeda.format(n * f.valor)} ao todo.`;
+}
+
 function atualizarResumo() {
   const f = ler();
   const resumo = $("gastoResumo");
-  if (!ehEmprestimo() || editando || validar(f)) {
-    resumo.textContent = editando && ehEmprestimo()
-      ? "A mudança vale para esta parcela e as seguintes."
-      : "";
+  if (editaGrupo()) {
+    resumo.textContent = "A mudança vale para esta parcela e as seguintes.";
+    return;
+  }
+  if (editando || tipoSelecionado() === "avulso" || validar(f)) {
+    resumo.textContent = "";
+    return;
+  }
+  if (ehCartao()) {
+    resumo.textContent = descreverCartao(f);
     return;
   }
   const restantes = f.total - f.atual + 1;
@@ -114,14 +154,23 @@ function atualizarResumo() {
 }
 
 function mostrarCampos() {
-  const emprestimo = ehEmprestimo();
-  const novoEmprestimo = emprestimo && !editando;
-  $("camposEmprestimo").hidden = !novoEmprestimo;
-  $("campoData").hidden = !!editando && emprestimo;
+  const tipo = tipoSelecionado();
+  const novo = !editando;
+  const parcelas = novo && tipo !== "avulso";
+  $("camposParcelas").hidden = !parcelas;
+  $("campoRecebido").hidden = !(novo && tipo === "emprestimo");
+  $("campoVencimento").hidden = !(tipo === "cartao" && !editaGrupo());
+  $("campoData").hidden = editaGrupo();
   $("tipoGasto").hidden = !!editando;
-  $("rotuloValor").textContent = emprestimo ? "Valor da parcela" : "Valor";
-  $("rotuloData").textContent = emprestimo ? "Próximo vencimento" : "Data";
-  for (const id of ["gastoParcelas", "gastoParcelaAtual"]) $(id).required = novoEmprestimo;
+  $("rotuloValor").textContent = tipo === "avulso" ? "Valor" : "Valor da parcela";
+  $("rotuloData").textContent = {
+    avulso: "Data",
+    cartao: "Data da compra",
+    emprestimo: "Próximo vencimento",
+  }[tipo];
+  $("gastoParcelas").min = tipo === "emprestimo" ? "2" : "1";
+  for (const id of ["gastoParcelas", "gastoParcelaAtual"]) $(id).required = parcelas;
+  $("gastoVencimento").required = tipo === "cartao";
   atualizarResumo();
 }
 
@@ -130,13 +179,14 @@ function abrir(r = null) {
   $("formGasto").reset();
   $("gastoErro").textContent = "";
   $("tituloGasto").textContent = r
-    ? r.tipo === "emprestimo" ? "Editar empréstimo" : "Editar gasto"
+    ? { emprestimo: "Editar empréstimo", cartao: "Editar compra no cartão", avulso: "Editar gasto" }[tipoDe(r)]
     : "Adicionar gasto";
   $("gastoSalvar").disabled = false;
   if (r) {
     $("gastoDescricao").value = r.estabelecimento || "";
     $("gastoValor").value = formatarValor(Math.abs(Number(r.valor)));
-    $("gastoData").value = isoData(new Date(r.recebido_em));
+    $("gastoData").value = r.data_compra || isoData(new Date(r.recebido_em));
+    if (r.vence_em) $("gastoVencimento").value = isoData(new Date(r.vence_em));
   } else {
     $("gastoData").value = isoData(new Date());
   }
@@ -183,6 +233,29 @@ function linhasEmprestimo(f) {
   return linhas;
 }
 
+// Compra no cartão: a parcela k cai no mês k-1 depois da compra e vence
+// k - atual faturas depois da informada. As futuras ficam previstas.
+function linhasCartao(f) {
+  const grupo = f.total > 1 ? `manual|${crypto.randomUUID()}` : null;
+  const linhas = [];
+  for (let k = f.atual; k <= f.total; k++) {
+    linhas.push({
+      ...linhaBase(f),
+      hash: grupo ? `${grupo}|${k}` : `manual|${crypto.randomUUID()}`,
+      tipo: "compra",
+      titulo: "Cartão (lançado à mão)",
+      texto_original: null,
+      recebido_em: meioDia(somarMeses(f.data, k - 1)),
+      data_compra: isoData(f.data),
+      vence_em: meioDia(somarMeses(f.vencimento, k - f.atual)),
+      parcela: !!grupo,
+      prevista: k > f.atual,
+      ...(grupo ? { parcela_num: k, parcelas_total: f.total, grupo_parcela: grupo } : {}),
+    });
+  }
+  return linhas;
+}
+
 function linhaAvulsa(f) {
   return {
     ...linhaBase(f),
@@ -207,9 +280,13 @@ async function salvar(e) {
   try {
     let resposta;
     if (!editando) {
-      const linhas = ehEmprestimo() ? linhasEmprestimo(f) : [linhaAvulsa(f)];
-      resposta = await db.from("compras").insert(linhas);
-    } else if (editando.tipo === "emprestimo") {
+      const linhas = {
+        emprestimo: linhasEmprestimo,
+        cartao: linhasCartao,
+        avulso: (x) => [linhaAvulsa(x)],
+      }[tipoSelecionado()](f);
+      resposta = await db.from("compras").insert(linhas, { defaultToNull: false });
+    } else if (editaGrupo()) {
       resposta = await db
         .from("compras")
         .update({ estabelecimento: f.descricao, valor: f.valor })
@@ -223,6 +300,7 @@ async function salvar(e) {
           valor: f.valor,
           recebido_em: meioDia(f.data),
           data_compra: isoData(f.data),
+          ...(ehCartao() ? { vence_em: meioDia(f.vencimento) } : {}),
         })
         .eq("id", editando.id);
     }
@@ -271,6 +349,19 @@ async function quitar(r) {
   carregar();
 }
 
+// Apaga todas as parcelas de uma compra no cartão lançada à mão.
+async function apagarCompra(r) {
+  const nome = r.estabelecimento || "esta compra";
+  const n = r.parcelas_total ? ` (${r.parcelas_total} parcelas)` : "";
+  if (!confirm(`Apagar ${nome}${n}? Apaga todas as parcelas lançadas desta compra.`)) return;
+  const { error } = await db.from("compras").delete().eq("grupo_parcela", r.grupo_parcela);
+  if (error) {
+    alert("Não foi possível apagar: " + error.message);
+    return;
+  }
+  carregar();
+}
+
 // ---------------------------------------------------------------------------
 // Eventos
 // ---------------------------------------------------------------------------
@@ -279,9 +370,10 @@ $("abrirGasto").addEventListener("click", () => abrir());
 $("fecharGasto").addEventListener("click", () => $("janelaGasto").close());
 $("formGasto").addEventListener("submit", salvar);
 $("formGasto").addEventListener("input", atualizarResumo);
-for (const id of ["tipoAvulso", "tipoEmprestimo"]) {
+for (const id of ["tipoAvulso", "tipoCartao", "tipoEmprestimo"]) {
   $(id).addEventListener("change", mostrarCampos);
 }
 
 window.gastos.editarGasto = abrir;
 window.gastos.quitarEmprestimo = quitar;
+window.gastos.apagarCompra = apagarCompra;
