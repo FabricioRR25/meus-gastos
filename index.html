@@ -886,8 +886,14 @@
   function valorQueConta(r) {
     if (NAO_CONTA.includes(r.tipo) || r.valor == null) return 0;
     // No mês atual, o que vence mais tarde ainda não aconteceu.
-    if (ehDoMesAtual() && ehFuturo(r)) return 0;
+    if (soAteHoje() && ehFuturo(r)) return 0;
     return sinal(r) * Math.abs(Number(r.valor));
+  }
+
+  // Mês atual por compra: conta só até hoje. Por pagamento, soma todas as
+  // faturas que vencem no mês, mesmo as que ainda não venceram.
+  function soAteHoje() {
+    return ehDoMesAtual() && !porPagamento;
   }
 
   function ehDoMesAtual() {
@@ -970,8 +976,8 @@
     );
 
     $("rotuloTotal").textContent = porPagamento
-      ? ehDoMesAtual()
-        ? `Pago em ${mesAtual} até agora`
+      ? mesSel < primeiroDia(hoje)
+        ? `Pago em ${nomeMesLongo(mesSel)}`
         : `A pagar em ${nomeMesLongo(mesSel)}`
       : ehDoMesAtual()
         ? `${maiuscula(mesAtual)} até agora`
@@ -987,13 +993,13 @@
     if (!anterior.length) {
       comp.textContent = `Ainda não há gastos de ${mesAnterior} para comparar.`;
     } else {
-      const dia = ehDoMesAtual() ? hoje.getDate() : diasAnt;
+      const dia = soAteHoje() ? hoje.getDate() : diasAnt;
       const base = acumAnt[Math.min(dia, diasAnt) - 1];
       const diferenca = total - base;
       const seta = document.createElement("span");
       seta.className = "seta";
       seta.setAttribute("aria-hidden", "true");
-      const quando = ehDoMesAtual() ? ` até o dia ${dia}` : "";
+      const quando = soAteHoje() ? ` até o dia ${dia}` : "";
       if (Math.abs(diferenca) < 0.005) {
         comp.textContent = `O mesmo que em ${mesAnterior}${quando}.`;
       } else if (diferenca < 0) {
@@ -1042,7 +1048,7 @@
     const caixa = $("grafico");
     caixa.replaceChildren();
     const N = atual.length;
-    const ultimoDia = ehDoMesAtual() ? hoje.getDate() : N;
+    const ultimoDia = soAteHoje() ? hoje.getDate() : N;
     const visivel = atual.slice(0, ultimoDia);
     const ant = anterior.slice(0, N);
 
