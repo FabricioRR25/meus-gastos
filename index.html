@@ -443,6 +443,14 @@
       font-size: 14px;
       cursor: pointer;
     }
+    /* Apagar todos os dados: discreto no rodapé, vermelho só na confirmação */
+    .rodape { display: flex; justify-content: center; padding: 8px 16px 32px; }
+    .botao-perigo { color: var(--ruim); font-size: 14px; }
+    .botao-perigo:hover { text-decoration: underline; }
+    .botao-perigo-cheio { background: var(--ruim); border-color: var(--ruim); color: #fff; }
+    .botao-perigo-cheio:hover { background: var(--ruim); filter: brightness(1.08); }
+    .botao-perigo-cheio:disabled { opacity: 0.45; cursor: default; filter: none; }
+    .campo-confirmar { margin-top: 20px; max-width: 320px; }
     .lista-vazia { padding: 32px 20px; text-align: center; }
     .lista-vazia p { color: var(--grafite); margin: 0 0 16px; }
 
@@ -729,7 +737,38 @@
       </section>
     </div>
   </main>
+  <footer class="rodape">
+    <button id="abrirApagarTudo" class="botao-texto botao-perigo" type="button">
+      Apagar todos os dados
+    </button>
+  </footer>
 </div>
+
+<dialog id="janelaApagar" aria-labelledby="tituloApagar">
+  <div class="janela-cabeca">
+    <h2 id="tituloApagar">Apagar todos os dados</h2>
+    <button id="fecharApagar" class="botao-texto" type="button">Fechar</button>
+  </div>
+  <form id="formApagar" class="janela-corpo" method="dialog">
+    <p id="apagarResumo" aria-live="polite"></p>
+    <p>
+      Isso não pode ser desfeito. Se quiser guardar uma cópia antes, baixe o
+      arquivo abaixo: ele fica só no seu computador.
+    </p>
+    <button id="baixarCopia" class="botao" type="button">Baixar uma cópia (JSON)</button>
+    <div class="campo campo-confirmar">
+      <label for="apagarConfirma">Para confirmar, digite APAGAR</label>
+      <input id="apagarConfirma" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </div>
+    <p id="apagarErro" class="erro" role="alert"></p>
+    <div class="janela-acoes">
+      <span></span>
+      <button id="confirmarApagar" class="botao botao-perigo-cheio" type="submit" disabled>
+        Apagar tudo
+      </button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="janelaFatura" aria-labelledby="tituloFatura">
   <div class="janela-cabeca">
@@ -1540,6 +1579,99 @@
   $("modoCompra").onclick = () => mudarModo(false);
   $("modoPagamento").onclick = () => mudarModo(true);
   desenharModo();
+
+  // ---------------------------------------------------------------------
+  // Apagar todos os dados
+  // ---------------------------------------------------------------------
+
+  // Todas as linhas do usuário, em páginas (a API devolve até 1000 por vez).
+  async function todasAsLinhas() {
+    const linhas = [];
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await db
+        .from("compras")
+        .select("*")
+        .order("recebido_em")
+        .range(de, de + 999);
+      if (error) throw error;
+      linhas.push(...data);
+      if (data.length < 1000) return linhas;
+    }
+  }
+
+  async function abrirApagar() {
+    $("apagarConfirma").value = "";
+    $("apagarErro").textContent = "";
+    $("confirmarApagar").disabled = true;
+    $("apagarResumo").textContent = "Contando os lançamentos...";
+    $("janelaApagar").showModal();
+    const { count, error } = await db
+      .from("compras")
+      .select("id", { count: "exact", head: true });
+    $("apagarResumo").textContent = error
+      ? "Não foi possível contar os lançamentos: " + error.message
+      : count
+        ? `Serão apagados ${count} lançamento(s): notificações, faturas ` +
+          "importadas, parcelas previstas, gastos lançados à mão e empréstimos."
+        : "Não há nenhum lançamento salvo.";
+  }
+
+  async function baixarCopia() {
+    const botao = $("baixarCopia");
+    botao.disabled = true;
+    try {
+      const linhas = await todasAsLinhas();
+      const blob = new Blob([JSON.stringify(linhas, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const d = new Date();
+      const dia = [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+        .map((n) => String(n).padStart(2, "0")).join("-");
+      a.download = `meus-gastos-${dia}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (erro) {
+      $("apagarErro").textContent = "Não foi possível baixar a cópia: " + (erro.message || erro);
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  async function apagarTudo(e) {
+    e.preventDefault();
+    if ($("apagarConfirma").value.trim().toUpperCase() !== "APAGAR") return;
+    $("confirmarApagar").disabled = true;
+    $("apagarErro").textContent = "";
+    // O filtro é obrigatório num delete; as regras do banco limitam às
+    // linhas do próprio usuário.
+    const { error } = await db.from("compras").delete().not("id", "is", null);
+    if (error) {
+      $("apagarErro").textContent = "Não foi possível apagar: " + error.message;
+      $("confirmarApagar").disabled = false;
+      return;
+    }
+    // Uma regra do banco que bloqueie o delete não dá erro: só não apaga.
+    const { count } = await db
+      .from("compras")
+      .select("id", { count: "exact", head: true });
+    carregar();
+    if (count) {
+      $("apagarErro").textContent =
+        `${count} lançamento(s) não puderam ser apagados. Confira as regras ` +
+        "(RLS) da tabela compras no Supabase.";
+      return;
+    }
+    $("janelaApagar").close();
+  }
+
+  $("abrirApagarTudo").onclick = abrirApagar;
+  $("fecharApagar").onclick = () => $("janelaApagar").close();
+  $("baixarCopia").onclick = baixarCopia;
+  $("apagarConfirma").oninput = () => {
+    $("confirmarApagar").disabled =
+      $("apagarConfirma").value.trim().toUpperCase() !== "APAGAR";
+  };
+  $("formApagar").addEventListener("submit", apagarTudo);
 
   $("sair").onclick = () => db.auth.signOut();
   $("mesAnterior").onclick = () => mudarMes(-1);
