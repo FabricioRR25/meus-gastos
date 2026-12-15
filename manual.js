@@ -244,7 +244,8 @@ function linhasCartao(f) {
       hash: grupo ? `${grupo}|${k}` : `manual|${crypto.randomUUID()}`,
       tipo: "compra",
       titulo: "Cartão (lançado à mão)",
-      texto_original: null,
+      // A coluna não aceita NULL; vazio some do detalhe do lançamento.
+      texto_original: "",
       recebido_em: meioDia(somarMeses(f.data, k - 1)),
       data_compra: isoData(f.data),
       vence_em: meioDia(somarMeses(f.vencimento, k - f.atual)),
@@ -262,7 +263,7 @@ function linhaAvulsa(f) {
     hash: `manual|${crypto.randomUUID()}`,
     tipo: "compra",
     titulo: "Lançado à mão",
-    texto_original: null,
+    texto_original: "",
     recebido_em: meioDia(f.data),
     data_compra: isoData(f.data),
     parcela: false,
